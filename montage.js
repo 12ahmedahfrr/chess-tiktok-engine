@@ -107,7 +107,7 @@ function buildMontage(inputText, customGlow, overrides = {}) {
     const capturedColor = item.mv.color === 'w' ? 'b' : 'w';
     const captured = item.mv.captured ? capturedColor + item.mv.captured.toUpperCase() : null;
     const explicitBadge = detectExplicitBadge(item.rawTok);
-    const badge = overrides[idx] !== undefined ? (overrides[idx] || null) : explicitBadge;
+    const badge = overrides[idx] !== undefined ? (overrides[idx || null) : explicitBadge;
     const glow = customGlow || (item.inMate || item.inCheck ? '#e02828' : (captured ? '#f6f669' : '#81b64c'));
 
     const isClimax = Boolean(item.inMate || badge === '!!' || badge === '!');
