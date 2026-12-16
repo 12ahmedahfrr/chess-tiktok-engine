@@ -65,12 +65,13 @@
     function pickMimeType() {
       if (typeof MediaRecorder === 'undefined') return '';
       const types = [
+        'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
+        'video/mp4',
         'video/webm;codecs=vp8,opus',
         'video/webm;codecs=vp9,opus',
         'video/webm;codecs=vp8',
         'video/webm;codecs=vp9',
-        'video/webm',
-        'video/mp4'
+        'video/webm'
       ];
       for (const t of types) {
         if (typeof MediaRecorder.isTypeSupported === 'function' && MediaRecorder.isTypeSupported(t)) {
@@ -79,25 +80,6 @@
       }
       return '';
     }
-
-    const musicFileInput = document.getElementById('musicFileInput');
-    const bgMusicPlayer = document.getElementById('bgMusicPlayer');
-    const bpmInput = document.getElementById('bpmInput');
-    const applyBpmBtn = document.getElementById('applyBpmBtn');
-    const autoFitBpmBtn = document.getElementById('autoFitBpmBtn');
-    const toggleMusicBtn = document.getElementById('toggleMusicBtn');
-    const musicVolumeRange = document.getElementById('musicVolumeRange');
-    const musicVolLabel = document.getElementById('musicVolLabel');
-    const beatOffsetRange = document.getElementById('beatOffsetRange');
-    const beatOffsetLabel = document.getElementById('beatOffsetLabel');
-    const beatGridLayer = document.getElementById('beatGridLayer');
-    const moveBlocksLayer = document.getElementById('moveBlocksLayer');
-    const playheadCursor = document.getElementById('playheadCursor');
-    const montageHud = document.getElementById('montageHud');
-
-    let beatOffsetMs = 0;
-    let pendingOffsetTimer = null;
-
     function getMusicVol() {
       const v = musicVolumeRange ? Number(musicVolumeRange.value) : 50;
       return Math.min(1, Math.max(0, (Number.isFinite(v) ? v : 50) / 100));
@@ -484,7 +466,33 @@
         lastTime = now;
         const hasEngine = (typeof engine !== 'undefined' && engine);
         const wasPlaying = Boolean(hasEngine && engine.playing);
-        if (hasEngine && typeof engine.update === 'function') engine.update(dt);
+        if (hasEngine) {
+          if (engine.playing && Array.isArray(engine.moves) && engine.moves.length > 0) {
+            const curMv = engine.moves[engine.currentIdx] || null;
+            const mvDur = Math.max(400, Number((curMv && curMv.dur) || (typeof engine.getBeatSyncedDur === 'function' ? engine.getBeatSyncedDur(curMv) : 900)) || 900);
+            const spd = Math.max(0.25, Number(engine.playbackSpeed) || 1.0);
+            const prevElapsed = Number(engine.moveElapsed) || 0;
+            if (typeof engine.update === 'function') engine.update(dt);
+            const afterElapsed = Number(engine.moveElapsed) || 0;
+            if (afterElapsed === prevElapsed) {
+              const nextElapsed = prevElapsed + dt * spd;
+              if (nextElapsed >= mvDur) {
+                if (engine.currentIdx < engine.moves.length - 1) {
+                  engine.currentIdx += 1;
+                  engine.moveElapsed = 0;
+                  if (typeof engine.resetMoveFlags === 'function') engine.resetMoveFlags();
+                } else {
+                  engine.moveElapsed = mvDur;
+                  engine.playing = false;
+                }
+              } else {
+                engine.moveElapsed = nextElapsed;
+              }
+            }
+          } else if (typeof engine.update === 'function') {
+            engine.update(dt);
+          }
+        }
         if (hasEngine && typeof engine.render === 'function') engine.render();
         updateTrackPlayhead();
 
