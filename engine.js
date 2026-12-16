@@ -346,6 +346,39 @@ class TikTokChessEngine {
     }
   }
 
+  drawPieceSafe(ctx, code, x, y, size, opts = {}) {
+    const scale = opts.scale || 1;
+    const rot = opts.rot || 0;
+    const alpha = opts.alpha !== undefined ? opts.alpha : 1;
+    if (typeof drawCartoonPiece === 'function') {
+      try {
+        drawCartoonPiece(ctx, code, x, y, size, opts);
+        return;
+      } catch (e) {}
+    }
+    const isWhite = code && code[0] === 'w';
+    const type = code && code[1] ? code[1].toUpperCase() : 'P';
+    const glyphs = { K: '♚', Q: '♛', R: '♜', B: '♝', N: '♞', P: '♟' };
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.translate(x, y);
+    ctx.rotate(rot);
+    ctx.scale(scale, scale);
+    ctx.beginPath();
+    ctx.arc(0, 0, size * 0.36, 0, Math.PI * 2);
+    ctx.fillStyle = isWhite ? '#f8fafc' : '#1e293b';
+    ctx.fill();
+    ctx.lineWidth = Math.max(2, size * 0.04);
+    ctx.strokeStyle = isWhite ? '#0f172a' : '#f8fafc';
+    ctx.stroke();
+    ctx.fillStyle = isWhite ? '#0f172a' : '#f8fafc';
+    ctx.font = `bold ${Math.round(size * 0.52)}px sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(glyphs[type] || '♟', 0, size * 0.03);
+    ctx.restore();
+  }
+
   ensureRoundRect(ctx) {
     if (typeof ctx.roundRect === 'function') return;
     ctx.roundRect = function(x, y, w, h, r) {
@@ -511,9 +544,7 @@ class TikTokChessEngine {
             const isTo = c === mv.to[0] && r === mv.to[1];
             if (isFrom && mv.piece) continue;
             if (isTo && mv.captured && (stage.phase === 'impact' || stage.phase === 'payoff')) continue;
-            if (typeof drawCartoonPiece === 'function') {
-              drawCartoonPiece(ctx, code, boardX + (c + 0.5) * sq, boardY + (r + 0.5) * sq, sq);
-            }
+            this.drawPieceSafe(ctx, code, boardX + (c + 0.5) * sq, boardY + (r + 0.5) * sq, sq);
           }
         }
 
@@ -543,9 +574,7 @@ class TikTokChessEngine {
             scale = this.lerp(1.06, 1.0, stage.localT);
           }
 
-          if (typeof drawCartoonPiece === 'function') {
-            drawCartoonPiece(ctx, mv.piece, px, py - lift, sq, { scale, rot });
-          }
+          this.drawPieceSafe(ctx, mv.piece, px, py - lift, sq, { scale, rot });
 
           if (this.tracks.showBadge && mv.badge && (stage.phase === 'impact' || stage.phase === 'payoff')) {
             ctx.save();
@@ -569,9 +598,9 @@ class TikTokChessEngine {
         }
       }
 
-      if (this.capturedFlyer && typeof drawCartoonPiece === 'function') {
+      if (this.capturedFlyer) {
         const f = this.capturedFlyer;
-        drawCartoonPiece(ctx, f.code, f.x, f.y, f.size, { rot: f.rot, alpha: f.alpha });
+        this.drawPieceSafe(ctx, f.code, f.x, f.y, f.size, { rot: f.rot, alpha: f.alpha });
       }
 
       for (const sw of this.shockwaves) {
