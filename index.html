@@ -408,14 +408,20 @@
       startMusicSynced();
 
       chunks = [];
-      const stream = canvas.captureStream(30);
+      const stream = canvas.captureStream(60);
       const mime = pickMimeType();
+      const recOpts = { videoBitsPerSecond: 8000000 };
+      if (mime) recOpts.mimeType = mime;
       try {
-        mediaRecorder = mime
-          ? new MediaRecorder(stream, { mimeType: mime })
-          : new MediaRecorder(stream);
+        mediaRecorder = new MediaRecorder(stream, recOpts);
       } catch (err) {
-        mediaRecorder = new MediaRecorder(stream);
+        try {
+          mediaRecorder = mime
+            ? new MediaRecorder(stream, { mimeType: mime })
+            : new MediaRecorder(stream);
+        } catch (err2) {
+          mediaRecorder = new MediaRecorder(stream);
+        }
       }
 
       mediaRecorder.ondataavailable = e => {
@@ -735,11 +741,14 @@
       }
 
       var startTs = performance.now();
+      var prevTs = startTs;
       function tick(now) {
+        var dtMs = Math.min(50, Math.max(1, now - prevTs));
+        prevTs = now;
         var elapsed = now - startTs;
         eng.moveElapsed = Math.min(baseDur, elapsed * spd);
         if (typeof eng.update === 'function') {
-          eng.update(16);
+          eng.update(dtMs);
         }
         if (typeof eng.render === 'function') {
           eng.render();
