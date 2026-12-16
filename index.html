@@ -796,5 +796,132 @@
 })();
 </script>
 
+
+<script>
+(function() {
+  function getMoveDurationMs(eng, mv) {
+    if (eng && typeof eng.getBeatSyncedDur === 'function') {
+      var d = Number(eng.getBeatSyncedDur(mv));
+      if (isFinite(d) && d > 0) return Math.max(1300, Math.round(d * 1.35));
+    }
+    var raw = (mv && mv.dur) ? Number(mv.dur) : 800;
+    return Math.max(1350, Math.round(raw * 1.9));
+  }
+
+  function getSubTrackName(progressRatio) {
+    if (progressRatio < 0.22) return '1/4 تمهيد وتركيز';
+    if (progressRatio < 0.62) return '2/4 حركة النقلة';
+    if (progressRatio < 0.85) return '3/4 تأثير ولقطة';
+    return '4/4 عودة واتزان (1.0x)';
+  }
+
+  function runDeepMovePipeline(onStep, onComplete) {
+    var eng = window.engine;
+    if (!eng || !Array.isArray(eng.moves) || !eng.moves.length) {
+      if (typeof onComplete === 'function') onComplete();
+      return;
+    }
+
+    var idx = 0;
+    var total = eng.moves.length;
+
+    function processNextMove() {
+      if (idx >= total) {
+        eng.playing = false;
+        eng.camZoom = 1.0;
+        eng.camRot = 0;
+        if (typeof eng.resetCameraInstant === 'function') eng.resetCameraInstant();
+        if (typeof eng.render === 'function') eng.render();
+        if (typeof onComplete === 'function') onComplete();
+        return;
+      }
+
+      var mv = eng.moves[idx];
+      var baseDur = getMoveDurationMs(eng, mv);
+      var spd = Math.max(0.4, Number(eng.playbackSpeed) || 1.0);
+      var stepMs = Math.max(950, Math.round(baseDur / spd));
+
+      eng.playing = true;
+      eng.currentIdx = idx;
+      eng.moveElapsed = 0;
+      if (typeof eng.resetMoveFlags === 'function') eng.resetMoveFlags();
+      if (typeof eng.resetCameraInstant === 'function') eng.resetCameraInstant();
+      if (typeof eng.render === 'function') eng.render();
+
+      var startTs = performance.now();
+      var prevTs = startTs;
+      var lastStageLabel = '';
+
+      function tick(now) {
+        var dtMs = Math.min(50, Math.max(1, now - prevTs));
+        prevTs = now;
+        var elapsed = now - startTs;
+        var ratio = Math.min(1, Math.max(0, elapsed / stepMs));
+
+        // Smooth camera settle during final sub-track (4/4)
+        if (ratio >= 0.85) {
+          var settleT = (ratio - 0.85) / 0.15;
+          eng.camZoom = eng.camZoom + (1.0 - eng.camZoom) * Math.min(1, settleT * 0.35 + 0.12);
+          eng.camRot = eng.camRot * (1 - Math.min(1, settleT * 0.35 + 0.12));
+        }
+
+        eng.moveElapsed = Math.min(baseDur, (elapsed * spd));
+        if (typeof eng.update === 'function') {
+          eng.update(dtMs);
+        }
+        if (typeof eng.render === 'function') {
+          eng.render();
+        }
+
+        var subLabel = getSubTrackName(ratio);
+        if (typeof onStep === 'function' && subLabel !== lastStageLabel) {
+          lastStageLabel = subLabel;
+          onStep(idx + 1, total, mv, subLabel);
+        }
+
+        if (elapsed < stepMs) {
+          requestAnimationFrame(tick);
+        } else {
+          eng.moveElapsed = baseDur;
+          eng.camZoom = 1.0;
+          eng.camRot = 0;
+          if (typeof eng.render === 'function') eng.render();
+          idx += 1;
+          // Generous pause between move tracks so each move breathes in the montage
+          setTimeout(processNextMove, 240);
+        }
+      }
+
+      requestAnimationFrame(tick);
+    }
+
+    processNextMove();
+  }
+
+  window.runMovePipeline = runDeepMovePipeline;
+
+  var autoBtn = document.getElementById('autoPlayBtn');
+  if (autoBtn && !autoBtn.dataset.deepPipelineBound) {
+    autoBtn.dataset.deepPipelineBound = '1';
+    autoBtn.addEventListener('click', function(e) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (typeof buildAuto === 'function') buildAuto();
+      var st = document.getElementById('statusText');
+      runDeepMovePipeline(
+        function(cur, tot, mv, subLabel) {
+          if (st) {
+            st.textContent = 'نقلة ' + cur + '/' + tot + ' — مسار ' + subLabel + (mv && mv.label ? ' (' + mv.label + ')' : '');
+          }
+        },
+        function() {
+          if (st) st.textContent = 'اكتملت جميع مسارات المونتاج العميقة 1:1';
+        }
+      );
+    }, true);
+  }
+})();
+</script>
+
 </body>
 </html>
