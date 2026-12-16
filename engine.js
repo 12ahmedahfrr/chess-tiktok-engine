@@ -423,6 +423,12 @@ class TikTokChessEngine {
     ctx.translate(this.w / 2 + sx, this.h / 2 + sy);
     ctx.rotate(this.camRot);
     ctx.scale(this.camZoom, this.camZoom);
+    if (!this.playing) {
+      this.camZoom = 1.0;
+      this.camRot = 0;
+      this.camX = this.w / 2;
+      this.camY = boardY + boardSize / 2;
+    }
     ctx.translate(-this.camX, -this.camY);
 
     ctx.fillStyle = pal.frame;
@@ -506,7 +512,7 @@ class TikTokChessEngine {
           const isTo = c === mv.to[0] && r === mv.to[1];
           if (isFrom && mv.piece) continue;
           if (isTo && mv.captured && (stage.phase === 'impact' || stage.phase === 'payoff')) continue;
-          drawCartoonPiece(ctx, code, boardX + (c + 0.5) * sq, boardY + (r + 0.5) * sq, sq);
+          if (typeof drawCartoonPiece === 'function') drawCartoonPiece(ctx, code, boardX + (c + 0.5) * sq, boardY + (r + 0.5) * sq, sq);
         }
       }
 
@@ -555,7 +561,7 @@ class TikTokChessEngine {
         ctx.fill();
         ctx.restore();
 
-        drawCartoonPiece(ctx, mv.piece, px, py - lift, sq, { scale, rot });
+        if (typeof drawCartoonPiece === 'function') drawCartoonPiece(ctx, mv.piece, px, py - lift, sq, { scale, rot });
       }
 
       for (const ifr of this.impactFrames) {
@@ -574,7 +580,7 @@ class TikTokChessEngine {
 
       if (this.capturedFlyer) {
         const f = this.capturedFlyer;
-        drawCartoonPiece(ctx, f.code, f.x, f.y, f.size, { rot: f.rot, alpha: f.alpha });
+        if (typeof drawCartoonPiece === 'function') drawCartoonPiece(ctx, f.code, f.x, f.y, f.size, { rot: f.rot, alpha: f.alpha });
       }
 
       for (const sw of this.shockwaves) {
