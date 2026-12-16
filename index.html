@@ -695,5 +695,95 @@
 })();
 </script>
 
+
+<script>
+(function() {
+  function runMovePipeline(onStep, onComplete) {
+    var eng = window.engine;
+    if (!eng || !Array.isArray(eng.moves) || !eng.moves.length) {
+      if (typeof onComplete === 'function') onComplete();
+      return;
+    }
+    var idx = 0;
+    var total = eng.moves.length;
+
+    function processNextMove() {
+      if (idx >= total) {
+        eng.playing = false;
+        eng.camZoom = 1.0;
+        eng.camRot = 0;
+        if (typeof eng.resetCameraInstant === 'function') eng.resetCameraInstant();
+        if (typeof eng.render === 'function') eng.render();
+        if (typeof onComplete === 'function') onComplete();
+        return;
+      }
+
+      var mv = eng.moves[idx];
+      var baseDur = (mv && mv.dur) ? Number(mv.dur) : 650;
+      var spd = eng.playbackSpeed || 1.0;
+      var stepMs = Math.max(380, Math.round(baseDur / spd));
+
+      eng.playing = false;
+      eng.currentIdx = idx;
+      eng.moveElapsed = 0;
+      if (typeof eng.resetMoveFlags === 'function') eng.resetMoveFlags();
+      if (typeof eng.resetCameraInstant === 'function') eng.resetCameraInstant();
+      if (typeof eng.render === 'function') eng.render();
+
+      if (typeof onStep === 'function') {
+        onStep(idx + 1, total, mv);
+      }
+
+      var startTs = performance.now();
+      function tick(now) {
+        var elapsed = now - startTs;
+        eng.moveElapsed = Math.min(baseDur, elapsed * spd);
+        if (typeof eng.update === 'function') {
+          eng.update(16);
+        }
+        if (typeof eng.render === 'function') {
+          eng.render();
+        }
+        if (elapsed < stepMs) {
+          requestAnimationFrame(tick);
+        } else {
+          eng.moveElapsed = baseDur;
+          eng.camZoom = 1.0;
+          eng.camRot = 0;
+          if (typeof eng.render === 'function') eng.render();
+          idx += 1;
+          setTimeout(processNextMove, 90);
+        }
+      }
+
+      requestAnimationFrame(tick);
+    }
+
+    processNextMove();
+  }
+
+  window.runMovePipeline = runMovePipeline;
+
+  var autoBtn = document.getElementById('autoPlayBtn');
+  if (autoBtn && !autoBtn.dataset.pipelineBound) {
+    autoBtn.dataset.pipelineBound = '1';
+    autoBtn.addEventListener('click', function(e) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (typeof buildAuto === 'function') buildAuto();
+      var st = document.getElementById('statusText');
+      runMovePipeline(
+        function(cur, tot, mv) {
+          if (st) st.textContent = 'مسار النقلة ' + cur + ' / ' + tot + (mv && mv.label ? ' (' + mv.label + ')' : '');
+        },
+        function() {
+          if (st) st.textContent = 'اكتملت جميع مسارات النقلات وتم تجميع المشهد 1:1';
+        }
+      );
+    }, true);
+  }
+})();
+</script>
+
 </body>
 </html>
