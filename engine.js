@@ -282,11 +282,14 @@ class TikTokChessEngine {
     if (this.sound && this.sound.playThud) this.sound.playThud(isBig);
 
     if (isBig) {
-      this.shakeTimer = intensity === 3 ? 290 : 185;
-      this.shakeMag = (intensity === 3 ? 14 : 9) * this.tracks.shakeIntensity;
+      this.shakeTimer = intensity === 3 ? 240 : 150;
+      this.shakeMag = (intensity === 3 ? 11 : 7) * this.tracks.shakeIntensity;
       if (intensity === 3) {
-        this.hitStopTimer = 45;
-        this.softFlashAlpha = 0.16;
+        this.hitStopTimer = 55;
+        this.softFlashAlpha = 0.14;
+      } else if (isBig) {
+        this.hitStopTimer = 22;
+        this.softFlashAlpha = 0.06;
       }
     }
 
@@ -448,32 +451,6 @@ class TikTokChessEngine {
         ctx.globalAlpha = stage.phase === 'strike' ? 0.28 * stage.localT : 0.42;
         ctx.fillRect(boardX + mv.from[0] * sq, boardY + mv.from[1] * sq, sq, sq);
         ctx.fillRect(boardX + mv.to[0] * sq, boardY + mv.to[1] * sq, sq, sq);
-    if (mv) {
-      ctx.save();
-      const pillW = 360;
-      const pillH = 64;
-      const pillX = (this.w - pillW) / 2;
-      const pillY = Math.max(28, boardY - 105);
-      ctx.fillStyle = 'rgba(12, 16, 15, 0.78)';
-      ctx.beginPath();
-      ctx.roundRect(pillX, pillY, pillW, pillH, 18);
-      ctx.fill();
-
-      ctx.strokeStyle = isBig ? 'rgba(244, 63, 94, 0.65)' : 'rgba(134, 239, 172, 0.45)';
-      ctx.lineWidth = 2;
-      ctx.stroke();
-
-      ctx.fillStyle = '#f8fafc';
-      ctx.font = 'bold 28px system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      const moveTitle = `#${this.currentIdx + 1}/${this.moves.length}  •  ${mv.label || ''}`;
-      ctx.fillText(moveTitle, this.w / 2, pillY + pillH / 2 + 1);
-      ctx.restore();
-    }
-
-    ctx.restore();
-  }
 
       if ((mv.isCheck || mv.isMate) && (stage.phase === 'impact' || stage.phase === 'payoff')) {
         ctx.save();
