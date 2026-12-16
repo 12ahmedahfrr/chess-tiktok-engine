@@ -495,6 +495,25 @@ class TikTokChessEngine {
         const ty = boardY + (mv.to[1] + 0.5) * sq;
         const accent = mv.badge === '!!' ? '#38bdf8' : ((mv.isCheck || mv.isMate) ? '#f43f5e' : '#4ade80');
 
+        if (mv.isCheck || mv.isMate) {
+          const board = mv.board || [];
+          const targetColor = mv.label && mv.label.includes('#') ? null : null;
+          for (let r = 0; r < 8; r++) {
+            for (let c = 0; c < 8; c++) {
+              const cell = board[r] ? board[r][c] : null;
+              if (cell && cell[1] === 'K' && cell[0] !== (mv.piece ? mv.piece[0] : '')) {
+                ctx.save();
+                const pulse = 0.55 + 0.35 * Math.sin(Date.now() * 0.012);
+                ctx.fillStyle = `rgba(239, 68, 68, ${pulse.toFixed(3)})`;
+                ctx.beginPath();
+                ctx.arc(boardX + (c + 0.5) * sq, boardY + (r + 0.5) * sq, sq * 0.44, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+              }
+            }
+          }
+        }
+
         if (stage.phase === 'strike' || stage.phase === 'impact' || stage.phase === 'payoff') {
           ctx.save();
           ctx.fillStyle = accent;
@@ -645,6 +664,25 @@ class TikTokChessEngine {
         ctx.globalAlpha = this.softFlashAlpha;
         ctx.fillStyle = '#ffffff';
         ctx.fillRect(0, 0, this.w, this.h);
+        ctx.restore();
+      }
+
+      if (this.moves.length > 0) {
+        const overallProg = Math.max(0, Math.min(1, (this.currentIdx + stage.t) / this.moves.length));
+        const barW = this.w - 140;
+        const barH = 10;
+        const barX = 70;
+        const barY = this.h - 120;
+        ctx.save();
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+        ctx.beginPath();
+        ctx.roundRect(barX, barY, barW, barH, 5);
+        ctx.fill();
+
+        ctx.fillStyle = mv.isMate || mv.badge === '!!' ? '#38bdf8' : '#4ade80';
+        ctx.beginPath();
+        ctx.roundRect(barX, barY, Math.max(12, barW * overallProg), barH, 5);
+        ctx.fill();
         ctx.restore();
       }
 
