@@ -729,7 +729,7 @@
       var spd = eng.playbackSpeed || 1.0;
       var stepMs = Math.max(380, Math.round(baseDur / spd));
 
-      eng.playing = false;
+      eng.playing = true;
       eng.currentIdx = idx;
       eng.moveElapsed = 0;
       if (typeof eng.resetMoveFlags === 'function') eng.resetMoveFlags();

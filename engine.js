@@ -102,18 +102,20 @@ class TikTokChessEngine {
   }
 
   getBoardRect() {
-    const boardSize = 880;
-    const boardX = (this.w - boardSize) / 2;
-    const boardY = (this.h - boardSize) / 2 - 20;
+    const w = this.w || 720;
+    const h = this.h || 720;
+    const boardSize = Math.round(Math.min(w, h) * 0.76);
+    const boardX = Math.round((w - boardSize) / 2);
+    const boardY = Math.round((h - boardSize) / 2);
     const sq = boardSize / 8;
     return { boardSize, boardX, boardY, sq };
   }
 
   resetCameraInstant() {
-    const { boardSize, boardY } = this.getBoardRect();
+    const { boardSize, boardX, boardY } = this.getBoardRect();
     this.camZoom = 1.0;
     this.camRot = 0;
-    this.camX = this.w / 2;
+    this.camX = boardX + boardSize / 2;
     this.camY = boardY + boardSize / 2;
     this.shakeTimer = 0;
     this.shakeMag = 0;
