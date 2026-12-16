@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Chess TikTok Auto Studio</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: #10170f; color: #eef5ea; display: flex; gap: 24px; padding: 24px; min-height: 100vh; flex-wrap: wrap; justify-content: center; align-items: center; }
+    .panel { width: 390px; max-width: 100%; background: #192417; border: 1px solid #2b4027; border-radius: 16px; padding: 18px; display: flex; flex-direction: column; gap: 14px; }
+    h2 { margin: 0; font-size: 18px; color: #a7f37c; }
+    textarea { width: 100%; min-height: 92px; background: #0f160e; color: #eef5ea; border: 1px solid #354d30; border-radius: 10px; padding: 10px; font-size: 13px; resize: vertical; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; }
+    button { background: #3b6e2c; color: #fff; border: none; border-radius: 10px; padding: 10px 14px; font-size: 13px; font-weight: 600; cursor: pointer; flex: 1; }
+    button:hover { background: #4b8a38; }
+    button.sec { background: #243321; border: 1px solid #395234; }
+    button.rec { background: #b91c1c; }
+    .status { font-size: 12px; color: #9cd482; min-height: 18px; }
+    canvas { width: 324px; height: 576px; border-radius: 18px; background: #263822; box-shadow: 0 14px 36px rgba(0,0,0,0.55); }
+  </style>
+</head>
+<body>
+  <div class="panel">
+    <h2>توليد تلقائي لمقاطع الشطرنج (9:16)</h2>
+    <textarea id="movesInput">1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. Bxf7+!! Kxf7 5. Nxe5+ Nxe5 6. Qh5+</textarea>
+
+    <div class="row">
+      <button type="button" class="sec" onclick="runAuto('1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. Bxf7+!! Kxf7 5. Nxe5+ Nxe5 6. Qh5+')">تضحية f7</button>
+      <button type="button" class="sec" onclick="runAuto('1. e4 e5 2. Bc4 Nc6 3. Nf3 Nf6 4. Ng5 Bc5 5. Nxf7 Bxf2+!! 6. Kxf2 Nxe4+')">هجوم مضاد</button>
+      <button type="button" class="sec" onclick="runAuto('1. f3 e5 2. g4 Qh4#')">مات سريعة</button>
+    </div>
+
+    <div class="row">
+      <button id="autoPlayBtn">تشغيل تلقائي</button>
+      <button id="recordBtn" class="rec">تصدير فيديو</button>
+    </div>
+
+    <div class="status" id="statusText">جاهز</div>
+  </div>
+
+  <canvas id="stage" width="1080" height="1920"></canvas>
+
+  <script src="chess.min.js"></script>
+  <script src="sound.js"></script>
+  <script src="cartoon_pieces.js"></script>
+  <script src="montage.js"></script>
+  <script src="engine.js"></script>
+  <script>
+    const canvas = document.getElementById('stage');
+    let sound = null;
+    try { if (typeof SoundEngine !== 'undefined') sound = new SoundEngine(); } catch (e) {}
+
+    const engine = new TikTokChessEngine(canvas, sound);
+    const statusText = document.getElementById('statusText');
+
+    function buildAuto() {
+      const text = document.getElementById('movesInput').value;
+      const seq = buildMontage(text, null, {});
+      engine.setMoves(seq);
+      engine.render();
+      statusText.textContent = `تم تجهيز ${seq.length} نقلات تلقائياً`;
+    }
+
+    function runAuto(pgn) {
+      document.getElementById('movesInput').value = pgn;
+      try { if (sound && sound.unlock) sound.unlock(); } catch (e) {}
+      buildAuto();
+      engine.restart();
+    }
+
+    document.getElementById('autoPlayBtn').onclick = () => {
+      try { if (sound && sound.unlock) sound.unlock(); } catch (e) {}
+      buildAuto();
+      engine.restart();
+    };
+
+    let mediaRecorder = null;
+    let chunks = [];
+    document.getElementById('recordBtn').onclick = () => {
+      if (mediaRecorder && mediaRecorder.state === 'recording') {
+        mediaRecorder.stop();
+        return;
+      }
+      try { if (sound && sound.unlock) sound.unlock(); } catch (e) {}
+      buildAuto();
+      engine.restart();
+
+      const stream = canvas.captureStream(60);
+      if (sound && sound.dest && sound.dest.stream) {
+        sound.dest.stream.getAudioTracks().forEach(t => stream.addTrack(t));
+      }
+      chunks = [];
+      const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9') ? 'video/webm;codecs=vp9' : 'video/webm';
+      mediaRecorder = new MediaRecorder(stream, { mimeType: mime });
+      mediaRecorder.ondataavailable = e => { if (e.data.size > 0) chunks.push(e.data); };
+      mediaRecorder.onstop = () => {
+        const blob = new Blob(chunks, { type: 'video/webm' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'chess-tiktok-auto.webm';
+        a.click();
+        statusText.textContent = 'تم تصدير الفيديو تلقائياً';
+      };
+      mediaRecorder.start();
+      statusText.textContent = 'جاري التصدير التلقائي...';
+
+      const totalMs = engine.moves.reduce((acc, m) => acc + engine.getBeatSyncedDur(m), 0) + 400;
+
+      setTimeout(() => {
+        if (mediaRecorder && mediaRecorder.state === 'recording') mediaRecorder.stop();
+      }, totalMs);
+    };
+
+    let lastTime = performance.now();
+    function loop(now) {
+      const dt = Math.min(50, now - lastTime);
+      lastTime = now;
+      const wasPlaying = engine.playing;
+      engine.update(dt);
+      engine.render();
+      if (wasPlaying && !engine.playing) {
+        statusText.textContent = 'اكتمل العرض التلقائي — اضغط تشغيل تلقائي للإعادة';
+      }
+      requestAnimationFrame(loop);
+    }
+
+    buildAuto();
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
