@@ -1,32 +1,15 @@
 class TikTokChessEngine {
-  constructor(canvas, soundEngine) {
+  constructor(canvas, sound) {
     this.canvas = canvas;
-    this.ctx = canvas.getContext('2d');
-    this.sound = soundEngine;
-    this.w = 1080;
-    this.h = 1920;
-
-    // Automatic director settings
-    this.tracks = {
-      timeScale: 1.05,
-      phases: {
-        setup: 0.18,
-        strike: 0.34,
-        impact: 0.22,
-        payoff: 0.26
-      },
-      cameraZoomPeak: 1.19,
-      shakeIntensity: 0.95,
-      arcHeight: 0.68,
-      showArrow: true,
-      showBadge: true,
-      showPhaseHud: true
-    };
+    this.ctx = canvas ? canvas.getContext('2d') : null;
+    this.sound = sound || null;
+    this.w = (canvas && canvas.width) || 1080;
+    this.h = (canvas && canvas.height) || 1920;
 
     this.palettes = [
-      { bgTop: '#35542b', bgBot: '#1b2e16', light: '#ecefd2', dark: '#769656', frame: '#162412' },
-      { bgTop: '#245852', bgBot: '#13312e', light: '#e3f4f1', dark: '#47948c', frame: '#0f2624' },
-      { bgTop: '#3b4046', bgBot: '#1f2327', light: '#e5e7eb', dark: '#7b828a', frame: '#15181b' },
+      { bgTop: '#1f2d1d', bgBot: '#101810', light: '#ebecd0', dark: '#779556', frame: '#1b2618' },
+      { bgTop: '#1c2836', bgBot: '#0d131a', light: '#e8edf2', dark: '#5b82a6', frame: '#14202e' },
+      { bgTop: '#2e241d', bgBot: '#17110d', light: '#f0d9b5', dark: '#b58863', frame: '#261b14' },
       { bgTop: '#2e5936', bgBot: '#162e1a', light: '#eaf2d7', dark: '#5e9654', frame: '#112414' }
     ];
 
@@ -52,44 +35,92 @@ class TikTokChessEngine {
     this.camRot = 0;
     this.camX = this.w / 2;
     this.camY = (this.h - 880) / 2 - 20 + 440;
-    this.camX = this.w / 2;
-    this.camY = this.h / 2 - 40;
 
     this.onProgress = null;
     this.bpm = 128;
     this.beatCounter = 0;
     this.beatTimer = 0;
+
+    this.tracks = {
+      themeIndex: 0,
+      cameraZoom: 1.24,
+      shakeIntensity: 1.0,
+      showArrow: true,
+      showBadge: true,
+      showPhaseHud: true
+    };
   }
 
-  getMoveIntensity(mv) {
-    if (!mv) return 1;
-    if (mv.isMate || mv.badge === '!!') return 3;
-    if (mv.isCheck || mv.captured) return 2;
-    return 1;
+  getBoardRect() {
+    const boardSize = 880;
+    const boardX = (this.w - boardSize) / 2;
+    const boardY = (this.h - boardSize) / 2 - 20;
+    const sq = boardSize / 8;
+    return { boardSize, boardX, boardY, sq };
   }
 
-  getBeatSyncedDur(mv) {
-    const beatMs = 60000 / Math.max(60, this.bpm);
-    const intensity = this.getMoveIntensity(mv);
-    const beatsPerMove = intensity >= 2 ? 4 : 2;
-    return (beatMs * beatsPerMove) / Math.max(0.25, this.tracks.timeScale);
+  resetCameraInstant() {
+    const { boardSize, boardY } = this.getBoardRect();
+    this.camZoom = 1.0;
+    this.camRot = 0;
+    this.camX = this.w / 2;
+    this.camY = boardY + boardSize / 2;
+    this.shakeTimer = 0;
+    this.shakeMag = 0;
+    this.hitStopTimer = 0;
+    this.softFlashAlpha = 0;
+  }
+
+  setTracks(partial) {
+    this.tracks = Object.assign({}, this.tracks, partial || {});
+  }
+
+  setBpm(bpm) {
+    this.bpm = Math.min(220, Math.max(60, Number(bpm) || 128));
   }
 
   setMoves(moves) {
     this.moves = Array.isArray(moves) ? moves : [];
     this.currentIdx = 0;
     this.moveElapsed = 0;
+    this.playing = false;
     this.resetMoveFlags();
+    this.clearEffects();
+    this.resetCameraInstant();
+  }
+
+  play() {
+    if (!this.moves.length) return;
+    if (this.currentIdx >= this.moves.length - 1 && this.moveElapsed >= this.getMoveDuration(this.moves[this.currentIdx])) {
+      this.restart();
+    }
+    this.playing = true;
+  }
+
+  pause() {
+    this.playing = false;
+    this.resetCameraInstant();
+  }
+
+  restart() {
+    this.currentIdx = 0;
+    this.moveElapsed = 0;
+    this.playing = true;
+    this.resetMoveFlags();
+    this.clearEffects();
+    this.resetCameraInstant();
+  }
+
+  clearEffects() {
     this.particles = [];
     this.shockwaves = [];
     this.impactFrames = [];
     this.capturedFlyer = null;
     this.ribbonPoints = [];
+    this.shakeTimer = 0;
+    this.shakeMag = 0;
+    this.hitStopTimer = 0;
     this.softFlashAlpha = 0;
-    this.camZoom = 1.0;
-    this.camRot = 0;
-    this.camX = this.w / 2;
-    this.camY = (this.h - 880) / 2 - 20 + 440;
   }
 
   resetMoveFlags() {
@@ -99,205 +130,165 @@ class TikTokChessEngine {
     this.ribbonPoints = [];
   }
 
-  play() {
-    if (!this.moves.length) return;
-    this.playing = true;
+  getMoveIntensity(mv) {
+    if (!mv) return 1;
+    if (mv.isMate || mv.badge === '!!' || mv.badge === '★') return 3;
+    if (mv.isCheck || mv.captured || mv.badge === '!' || mv.badge === '?!') return 2;
+    return 1;
   }
 
-  pause() {
-    this.playing = false;
-    this.camZoom = 1.0;
-    this.camRot = 0;
-    this.camX = this.w / 2;
-    this.camY = (this.h - 880) / 2 - 20 + 440;
+  getMoveDuration(mv) {
+    const base = (mv && mv.dur) || 800;
+    const scale = 128 / Math.max(60, Math.min(220, this.bpm || 128));
+    return Math.max(360, Math.min(1800, Math.round(base * scale)));
   }
 
-  restart() {
-    this.currentIdx = 0;
-    this.moveElapsed = 0;
-    this.resetMoveFlags();
-    this.particles = [];
-    this.shockwaves = [];
-    this.impactFrames = [];
-    this.capturedFlyer = null;
-    this.softFlashAlpha = 0;
-    this.camZoom = 1.0;
-    this.camRot = 0;
-    this.camX = this.w / 2;
-    this.camY = (this.h - 880) / 2 - 20 + 440;
-    this.beatCounter = 0;
-    this.beatTimer = 0;
-    this.playing = true;
-  }
-
-  getPhaseInfo(progress, dur) {
-    const p = this.tracks.phases;
-    const sum = p.setup + p.strike + p.impact + p.payoff || 1;
-    const s1 = p.setup / sum;
-    const s2 = s1 + p.strike / sum;
-    const s3 = s2 + p.impact / sum;
-
-    if (progress < s1) {
-      return { phase: 'setup', localT: progress / Math.max(0.001, s1), durMs: dur * (p.setup / sum) };
+  getStageInfo(mv, elapsed) {
+    const dur = this.getMoveDuration(mv);
+    const t = Math.max(0, Math.min(1, elapsed / Math.max(1, dur)));
+    if (t < 0.22) {
+      return { phase: 'setup', localT: t / 0.22, dur, t };
     }
-    if (progress < s2) {
-      return { phase: 'strike', localT: (progress - s1) / Math.max(0.001, s2 - s1), durMs: dur * (p.strike / sum) };
+    if (t < 0.56) {
+      return { phase: 'strike', localT: (t - 0.22) / 0.34, dur, t };
     }
-    if (progress < s3) {
-      return { phase: 'impact', localT: (progress - s2) / Math.max(0.001, s3 - s2), durMs: dur * (p.impact / sum) };
+    if (t < 0.78) {
+      return { phase: 'impact', localT: (t - 0.56) / 0.22, dur, t };
     }
-    return { phase: 'payoff', localT: (progress - s3) / Math.max(0.001, 1 - s3), durMs: dur * (p.payoff / sum) };
+    return { phase: 'payoff', localT: (t - 0.78) / 0.22, dur, t };
   }
 
   lerp(a, b, t) {
     return a + (b - a) * t;
   }
 
-  easeOutQuint(t) {
-    return 1 - Math.pow(1 - t, 5);
-  }
-
-  easeInOutQuart(t) {
+  easeInOutQuart(x) {
+    const t = Math.max(0, Math.min(1, x));
     return t < 0.5 ? 8 * t * t * t * t : 1 - Math.pow(-2 * t + 2, 4) / 2;
   }
 
-  easeOutBackSoft(t) {
-    const c1 = 1.25;
-    const c3 = c1 + 1;
-    return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+  easeOutQuint(x) {
+    const t = Math.max(0, Math.min(1, x));
+    return 1 - Math.pow(1 - t, 5);
   }
 
-  update(dtMs) {
-    const dtSec = Math.min(0.05, dtMs / 1000);
+  update(dt) {
+    const ms = Math.min(100, Math.max(0, dt || 0));
 
     if (this.softFlashAlpha > 0) {
-      this.softFlashAlpha = Math.max(0, this.softFlashAlpha - dtSec * 1.45);
-    }
-
-    if (this.hitStopTimer > 0) {
-      this.hitStopTimer = Math.max(0, this.hitStopTimer - dtMs);
-      return;
+      this.softFlashAlpha = Math.max(0, this.softFlashAlpha - ms * 0.0006);
     }
 
     if (this.shakeTimer > 0) {
-      this.shakeTimer = Math.max(0, this.shakeTimer - dtMs);
+      this.shakeTimer = Math.max(0, this.shakeTimer - ms);
+      if (this.shakeTimer === 0) this.shakeMag = 0;
+    }
+
+    for (let i = this.shockwaves.length - 1; i >= 0; i--) {
+      this.shockwaves[i].age += ms;
+      if (this.shockwaves[i].age >= this.shockwaves[i].life) this.shockwaves.splice(i, 1);
+    }
+
+    for (let i = this.impactFrames.length - 1; i >= 0; i--) {
+      this.impactFrames[i].age += ms;
+      if (this.impactFrames[i].age >= this.impactFrames[i].life) this.impactFrames.splice(i, 1);
+    }
+
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      const p = this.particles[i];
+      p.age += ms;
+      p.x += p.vx * (ms / 1000);
+      p.y += p.vy * (ms / 1000);
+      p.vy += 680 * (ms / 1000);
+      if (p.age >= p.life) this.particles.splice(i, 1);
     }
 
     if (this.capturedFlyer) {
       const f = this.capturedFlyer;
-      f.t += dtSec;
-      f.x += f.vx * dtSec;
-      f.y += f.vy * dtSec;
-      f.vy += 1420 * dtSec;
-      f.rot += f.vRot * dtSec;
-      f.alpha = Math.max(0, 1 - f.t / 0.68);
-      if (f.alpha <= 0) this.capturedFlyer = null;
+      f.t += ms / 1000;
+      f.x += f.vx * (ms / 1000);
+      f.y += f.vy * (ms / 1000);
+      f.vy += 1250 * (ms / 1000);
+      f.rot += f.vRot * (ms / 1000);
+      f.alpha = Math.max(0, 1 - f.t * 1.35);
+      if (f.t >= 0.85 || f.alpha <= 0) this.capturedFlyer = null;
     }
 
-    for (let i = this.shockwaves.length - 1; i >= 0; i--) {
-      const sw = this.shockwaves[i];
-      sw.age += dtMs;
-      const k = Math.min(1, sw.age / sw.life);
-      sw.radius = this.lerp(sw.startR, sw.maxR, this.easeOutQuint(k));
-      if (sw.age >= sw.life) this.shockwaves.splice(i, 1);
+    if (!this.playing || !this.moves.length) {
+      this.resetCameraInstant();
+      return;
     }
 
-    for (let i = this.impactFrames.length - 1; i >= 0; i--) {
-      const ifr = this.impactFrames[i];
-      ifr.age += dtMs;
-      if (ifr.age >= ifr.life) this.impactFrames.splice(i, 1);
-    }
-
-    for (let i = this.particles.length - 1; i >= 0; i--) {
-      const pt = this.particles[i];
-      pt.age += dtMs;
-      pt.x += pt.vx * dtSec;
-      pt.y += pt.vy * dtSec;
-      pt.vx *= Math.pow(0.22, dtSec);
-      pt.vy += 680 * dtSec;
-      if (pt.age >= pt.life) this.particles.splice(i, 1);
-    }
-
-    if (!this.playing || !this.moves.length) return;
-
-    const beatMs = 60000 / Math.max(60, this.bpm);
-    this.beatTimer += dtMs;
-    if (this.beatTimer >= beatMs) {
-      this.beatTimer -= beatMs;
-      this.beatCounter++;
-      if (this.sound && this.sound.playBeatPulse) {
-        this.sound.playBeatPulse(this.beatCounter % 4 === 1);
-      }
+    if (this.hitStopTimer > 0) {
+      this.hitStopTimer = Math.max(0, this.hitStopTimer - ms);
+      return;
     }
 
     const mv = this.moves[this.currentIdx];
-    const scaledDur = this.getBeatSyncedDur(mv);
-
-    this.moveElapsed += dtMs;
-    const rawProgress = Math.min(1, this.moveElapsed / scaledDur);
-    const { phase } = this.getPhaseInfo(rawProgress, scaledDur);
-
-    if (phase === 'strike' && this.lastPhase !== 'strike') {
-      if (this.sound && this.sound.playWhoosh) this.sound.playWhoosh();
+    if (!mv) {
+      this.playing = false;
+      this.resetCameraInstant();
+      return;
     }
-    this.lastPhase = phase;
 
-    if ((phase === 'impact' || phase === 'payoff') && !this.triggeredImpact) {
+    this.moveElapsed += ms;
+    const stage = this.getStageInfo(mv, this.moveElapsed);
+
+    if (stage.phase !== this.lastPhase) {
+      this.lastPhase = stage.phase;
+      if (stage.phase === 'strike' && this.sound && typeof this.sound.playWhoosh === 'function') {
+        this.sound.playWhoosh();
+      }
+    }
+
+    if (!this.triggeredImpact && (stage.phase === 'impact' || stage.phase === 'payoff')) {
       this.triggeredImpact = true;
       this.onImpact(mv);
     }
 
-    if (phase === 'payoff' && !this.triggeredBadge && mv.badge && this.tracks.showBadge) {
+    if (!this.triggeredBadge && stage.phase === 'impact') {
       this.triggeredBadge = true;
-      if (this.sound && this.sound.playPop) this.sound.playPop();
+      if (mv.badge && this.sound && typeof this.sound.playBadge === 'function') {
+        this.sound.playBadge(mv.badge);
+      }
     }
 
-    if (this.onProgress) {
-      this.onProgress({
-        moveIndex: this.currentIdx,
-        totalMoves: this.moves.length,
-        phase,
-        progress: rawProgress,
-        moveElapsed: this.moveElapsed,
-        scaledDur
-      });
+    if (typeof this.onProgress === 'function') {
+      const overall = (this.currentIdx + stage.t) / Math.max(1, this.moves.length);
+      this.onProgress(Math.max(0, Math.min(1, overall)));
     }
 
-    if (this.moveElapsed >= scaledDur) {
+    if (this.moveElapsed >= stage.dur) {
       this.moveElapsed = 0;
       this.resetMoveFlags();
       if (this.currentIdx + 1 < this.moves.length) {
         this.currentIdx++;
       } else {
         this.playing = false;
-        this.camZoom = 1.0;
-        this.camRot = 0;
-        this.softFlashAlpha = 0;
+        this.resetCameraInstant();
+        if (typeof this.onProgress === 'function') this.onProgress(1);
       }
     }
   }
 
   onImpact(mv) {
-    const boardSize = 880;
-    const boardX = (this.w - boardSize) / 2;
-    const boardY = (this.h - boardSize) / 2 - 20;
-    const sq = boardSize / 8;
+    const { sq, boardX, boardY } = this.getBoardRect();
     const tx = boardX + (mv.to[0] + 0.5) * sq;
     const ty = boardY + (mv.to[1] + 0.5) * sq;
 
     const intensity = this.getMoveIntensity(mv);
     const isBig = intensity >= 2;
-    if (this.sound && this.sound.playThud) this.sound.playThud(isBig);
+
+    if (this.sound && typeof this.sound.playThud === 'function') {
+      this.sound.playThud(isBig);
+    }
 
     if (isBig) {
-      this.shakeTimer = intensity === 3 ? 240 : 150;
-      this.shakeMag = (intensity === 3 ? 11 : 7) * this.tracks.shakeIntensity;
+      this.shakeTimer = intensity === 3 ? 220 : 140;
+      this.shakeMag = (intensity === 3 ? 10 : 6.5) * (this.tracks.shakeIntensity || 1.0);
       if (intensity === 3) {
-        this.hitStopTimer = 55;
-        this.softFlashAlpha = 0.14;
-      } else if (isBig) {
-        this.hitStopTimer = 22;
-        this.softFlashAlpha = 0.06;
+        this.hitStopTimer = 45;
+        this.softFlashAlpha = 0.12;
       }
     }
 
@@ -307,18 +298,18 @@ class TikTokChessEngine {
       x: tx,
       y: ty,
       startR: sq * 0.15,
-      maxR: sq * (intensity === 3 ? 2.35 : (isBig ? 1.85 : 1.45)),
+      maxR: sq * (intensity === 3 ? 2.2 : (isBig ? 1.75 : 1.35)),
       age: 0,
-      life: 450,
+      life: 420,
       color: accent
     });
 
     this.impactFrames.push({
       x: tx,
       y: ty,
-      size: sq * 1.15,
+      size: sq * 1.12,
       age: 0,
-      life: 360,
+      life: 340,
       color: '#ffffff'
     });
 
@@ -328,29 +319,29 @@ class TikTokChessEngine {
         code: mv.captured,
         x: tx,
         y: ty,
-        vx: dir * (330 + Math.random() * 140),
-        vy: -480 - Math.random() * 120,
+        vx: dir * (320 + Math.random() * 120),
+        vy: -460 - Math.random() * 100,
         rot: 0,
-        vRot: dir * 8.0,
+        vRot: dir * 7.5,
         t: 0,
         alpha: 1,
         size: sq
       };
     }
 
-    const count = intensity === 3 ? 24 : (isBig ? 14 : 7);
+    const count = intensity === 3 ? 20 : (isBig ? 12 : 6);
     for (let i = 0; i < count; i++) {
-      const ang = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.35;
-      const spd = 130 + Math.random() * 260;
+      const ang = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.3;
+      const spd = 120 + Math.random() * 230;
       this.particles.push({
         x: tx,
         y: ty,
         vx: Math.cos(ang) * spd,
-        vy: Math.sin(ang) * spd - 95,
-        r: 3.5 + Math.random() * 4.5,
+        vy: Math.sin(ang) * spd - 90,
+        r: 3 + Math.random() * 4,
         color: i % 2 === 0 ? accent : '#ffffff',
         age: 0,
-        life: 400 + Math.random() * 220
+        life: 380 + Math.random() * 180
       });
     }
   }
@@ -372,336 +363,284 @@ class TikTokChessEngine {
   render() {
     const ctx = this.ctx;
     if (!ctx) return;
-    this.ensureRoundRect(ctx);
-    ctx.save();
+
     try {
+      this.ensureRoundRect(ctx);
+      const { boardSize, boardX, boardY, sq } = this.getBoardRect();
+      const pal = this.palettes[this.tracks.themeIndex % this.palettes.length] || this.palettes[0];
+      const mv = this.moves[this.currentIdx] || null;
+      const intensity = this.getMoveIntensity(mv);
+      const isBig = intensity >= 2;
+      const stage = mv ? this.getStageInfo(mv, this.moveElapsed) : { phase: 'payoff', localT: 1, dur: 800, t: 1 };
+      const isLastMove = Boolean(mv && this.currentIdx >= this.moves.length - 1);
+      const isFinishedOrPaused = !this.playing || !mv || (isLastMove && stage.phase === 'payoff' && stage.localT > 0.65);
 
-    const pal = this.palettes[this.currentIdx % this.palettes.length];
+      ctx.save();
+      const bgGrad = ctx.createLinearGradient(0, 0, 0, this.h);
+      bgGrad.addColorStop(0, pal.bgTop);
+      bgGrad.addColorStop(1, pal.bgBot);
+      ctx.fillStyle = bgGrad;
+      ctx.fillRect(0, 0, this.w, this.h);
 
-    const bgGrad = ctx.createLinearGradient(0, 0, 0, this.h);
-    bgGrad.addColorStop(0, pal.bgTop);
-    bgGrad.addColorStop(1, pal.bgBot);
-    ctx.fillStyle = bgGrad;
-    ctx.fillRect(0, 0, this.w, this.h);
-
-    const mv = this.moves[this.currentIdx] || null;
-    const intensity = this.getMoveIntensity(mv);
-    const isBig = intensity >= 2;
-    const scaledDur = mv ? this.getBeatSyncedDur(mv) : 1400;
-    const progress = mv ? Math.min(1, this.moveElapsed / scaledDur) : 0;
-    const stage = mv ? this.getPhaseInfo(progress, scaledDur) : { phase: 'setup', localT: 0 };
-
-    const boardSize = 880;
-    const boardX = (this.w - boardSize) / 2;
-    const boardY = (this.h - boardSize) / 2 - 20;
-    const sq = boardSize / 8;
-
-    const zoomBoost = intensity === 3 ? 1.0 : (intensity === 2 ? 0.75 : 0.45);
-    const peakZoom = 1.0 + (this.tracks.cameraZoomPeak - 1.0) * zoomBoost;
-    let targetZoom = 1.0;
-    let targetRot = 0;
-    const tiltDir = (this.currentIdx % 2 === 0 ? 1 : -1) * (intensity === 3 ? 0.036 : 0.022);
-
-    const isLastMoveEnd = mv && (this.currentIdx === this.moves.length - 1) && (!this.playing || stage.phase === 'payoff');
-    if (!this.playing) {
-      targetZoom = 1.0;
-      targetRot = 0;
-    } else if (stage.phase === 'strike') {
-      const e = this.easeInOutQuart(stage.localT);
-      targetZoom = this.lerp(1.0, peakZoom, e);
-      targetRot = tiltDir * Math.sin(stage.localT * Math.PI);
-    } else if (stage.phase === 'impact') {
-      targetZoom = this.lerp(peakZoom, peakZoom * 0.98, stage.localT);
-      targetRot = tiltDir * 0.3 * (1 - stage.localT);
-    } else if (stage.phase === 'payoff') {
-      const pullBack = isLastMoveEnd ? Math.min(1, stage.localT * 1.45) : this.easeOutQuint(stage.localT);
-      targetZoom = this.lerp(peakZoom * 0.98, 1.0, pullBack);
-      targetRot = 0;
-    }
-
-    const zoomFactor = Math.max(0, (targetZoom - 1) * 2.0);
-    const targetX = (mv && this.playing && !isLastMoveEnd)
-      ? this.lerp(this.w / 2, boardX + (mv.to[0] + 0.5) * sq, zoomFactor)
-      : this.w / 2;
-    const targetY = (mv && this.playing && !isLastMoveEnd)
-      ? this.lerp(boardY + boardSize / 2, boardY + (mv.to[1] + 0.5) * sq, zoomFactor)
-      : boardY + boardSize / 2;
-
-    const camEase = !this.playing || isLastMoveEnd ? 0.28 : 0.17;
-    this.camZoom = this.lerp(this.camZoom, targetZoom, camEase);
-    this.camRot = this.lerp(this.camRot, targetRot, camEase);
-    this.camX = this.lerp(this.camX, targetX, camEase);
-    this.camY = this.lerp(this.camY, targetY, camEase);
-    if (!this.playing && Math.abs(this.camZoom - 1.0) < 0.008) {
-      this.camZoom = 1.0;
-      this.camX = this.w / 2;
-      this.camY = boardY + boardSize / 2;
-    }
-
-    let sx = 0, sy = 0;
-    if (this.shakeTimer > 0) {
-      const decay = this.easeOutQuint(this.shakeTimer / 290);
-      sx = (Math.random() * 2 - 1) * this.shakeMag * decay;
-      sy = (Math.random() * 2 - 1) * this.shakeMag * decay;
-    }
-
-    ctx.translate(this.w / 2 + sx, this.h / 2 + sy);
-    ctx.rotate(this.camRot);
-    ctx.scale(this.camZoom, this.camZoom);
-    if (!this.playing) {
-      this.camZoom = 1.0;
-      this.camRot = 0;
-      this.camX = this.w / 2;
-      this.camY = boardY + boardSize / 2;
-    }
-    ctx.translate(-this.camX, -this.camY);
-
-    ctx.fillStyle = pal.frame;
-    ctx.beginPath();
-    ctx.roundRect(boardX - 18, boardY - 18, boardSize + 36, boardSize + 36, 22);
-    ctx.fill();
-
-    for (let r = 0; r < 8; r++) {
-      for (let c = 0; c < 8; c++) {
-        const isLight = (r + c) % 2 === 0;
-        ctx.fillStyle = isLight ? pal.light : pal.dark;
-        ctx.fillRect(boardX + c * sq, boardY + r * sq, sq + 0.6, sq + 0.6);
-      }
-    }
-
-    if (mv) {
-      const fx = boardX + (mv.from[0] + 0.5) * sq;
-      const fy = boardY + (mv.from[1] + 0.5) * sq;
-      const tx = boardX + (mv.to[0] + 0.5) * sq;
-      const ty = boardY + (mv.to[1] + 0.5) * sq;
-      const accent = mv.badge === '!!' ? '#38bdf8' : ((mv.isCheck || mv.isMate) ? '#f43f5e' : '#4ade80');
-
-      if (stage.phase === 'strike' || stage.phase === 'impact' || stage.phase === 'payoff') {
-        ctx.save();
-        ctx.fillStyle = accent;
-        ctx.globalAlpha = stage.phase === 'strike' ? 0.28 * stage.localT : 0.42;
-        ctx.fillRect(boardX + mv.from[0] * sq, boardY + mv.from[1] * sq, sq, sq);
-        ctx.fillRect(boardX + mv.to[0] * sq, boardY + mv.to[1] * sq, sq, sq);
-
-      if ((mv.isCheck || mv.isMate) && (stage.phase === 'impact' || stage.phase === 'payoff')) {
-        ctx.save();
-        const rad = ctx.createRadialGradient(tx, ty, 8, tx, ty, sq * 1.15);
-        rad.addColorStop(0, 'rgba(244, 63, 94, 0.85)');
-        rad.addColorStop(1, 'rgba(244, 63, 94, 0)');
-        ctx.fillStyle = rad;
-        ctx.fillRect(boardX + mv.to[0] * sq - sq * 0.4, boardY + mv.to[1] * sq - sq * 0.4, sq * 1.8, sq * 1.8);
-        ctx.restore();
+      let sx = 0;
+      let sy = 0;
+      if (this.shakeTimer > 0 && this.shakeMag > 0) {
+        sx = (Math.random() - 0.5) * 2 * this.shakeMag;
+        sy = (Math.random() - 0.5) * 2 * this.shakeMag;
       }
 
-      if (this.tracks.showArrow && mv.piece && (stage.phase === 'strike' || stage.phase === 'impact' || stage.phase === 'payoff')) {
-        const drawT = stage.phase === 'strike' ? this.easeInOutQuart(stage.localT) : 1.0;
-        if (drawT > 0.02) {
-          const curX = this.lerp(fx, tx, drawT);
-          const curY = this.lerp(fy, ty, drawT);
-          const alpha = stage.phase === 'payoff' ? Math.max(0, 0.85 * (1 - stage.localT * 0.8)) : 0.92;
-          const beamColor = (mv.isCheck || mv.isMate) ? '#fb7185' : (mv.badge === '!!' ? '#38bdf8' : '#f8fafc');
+      const peakZoom = Math.max(1.0, Math.min(1.45, Number(this.tracks.cameraZoom) || 1.24));
+      const stakeScale = intensity === 3 ? 1.0 : (intensity === 2 ? 0.72 : 0.42);
+      const effPeakZoom = 1.0 + (peakZoom - 1.0) * stakeScale;
+      const tiltDir = (this.currentIdx % 2 === 0 ? 1 : -1) * 0.018 * stakeScale;
 
-          ctx.save();
-          ctx.globalAlpha = alpha;
-          ctx.shadowColor = beamColor;
-          ctx.shadowBlur = 22;
-          ctx.strokeStyle = beamColor;
-          ctx.lineWidth = 14;
-          ctx.lineCap = 'round';
-          ctx.beginPath();
-          ctx.moveTo(fx, fy);
-          ctx.lineTo(curX, curY);
-          ctx.stroke();
+      let targetZoom = 1.0;
+      let targetRot = 0;
 
-          if (drawT > 0.2) {
-            const ang = Math.atan2(ty - fy, tx - fx);
-            const headLen = 30;
-            ctx.fillStyle = beamColor;
-            ctx.beginPath();
-            ctx.moveTo(curX, curY);
-            ctx.lineTo(curX - headLen * Math.cos(ang - 0.45), curY - headLen * Math.sin(ang - 0.45));
-            ctx.lineTo(curX - headLen * Math.cos(ang + 0.45), curY - headLen * Math.sin(ang + 0.45));
-            ctx.closePath();
-            ctx.fill();
-          }
-          ctx.restore();
-        }
-      }
-
-      const board = mv.board || [];
-      for (let r = 0; r < 8; r++) {
-        for (let c = 0; c < 8; c++) {
-          const code = board[r] ? board[r][c] : null;
-          if (!code) continue;
-          const isFrom = c === mv.from[0] && r === mv.from[1];
-          const isTo = c === mv.to[0] && r === mv.to[1];
-          if (isFrom && mv.piece) continue;
-          if (isTo && mv.captured && (stage.phase === 'impact' || stage.phase === 'payoff')) continue;
-          if (typeof drawCartoonPiece === 'function') drawCartoonPiece(ctx, code, boardX + (c + 0.5) * sq, boardY + (r + 0.5) * sq, sq);
-        }
-      }
-
-      if (mv.piece) {
-        let px = fx, py = fy, lift = 0, scale = 1, rot = 0;
+      if (!isFinishedOrPaused) {
         if (stage.phase === 'setup') {
-          px = fx; py = fy;
-          scale = 1 + 0.04 * Math.sin(stage.localT * Math.PI);
+          targetZoom = this.lerp(1.0, 1.0 + (effPeakZoom - 1.0) * 0.15, this.easeInOutQuart(stage.localT));
+          targetRot = tiltDir * 0.2 * Math.sin(stage.localT * Math.PI);
         } else if (stage.phase === 'strike') {
           const e = this.easeInOutQuart(stage.localT);
-          px = this.lerp(fx, tx, e);
-          py = this.lerp(fy, ty, e);
-          lift = Math.sin(stage.localT * Math.PI) * sq * 0.48 * this.tracks.arcHeight;
-          scale = 1 + Math.sin(stage.localT * Math.PI) * 0.16;
-          rot = Math.sin(stage.localT * Math.PI) * 0.24 * (tx >= fx ? 1 : -1);
-          this.ribbonPoints.push({ x: px, y: py - lift, age: 0, life: 200 });
+          targetZoom = this.lerp(1.0 + (effPeakZoom - 1.0) * 0.15, effPeakZoom, e);
+          targetRot = tiltDir * Math.sin(stage.localT * Math.PI);
         } else if (stage.phase === 'impact') {
-          px = tx; py = ty;
-          scale = this.lerp(1.14, 1.0, this.easeOutBackSoft(Math.min(1, stage.localT * 1.15)));
+          targetZoom = this.lerp(effPeakZoom, effPeakZoom * 0.985, stage.localT);
+          targetRot = tiltDir * 0.2 * (1 - stage.localT);
         } else {
-          px = tx; py = ty;
-          scale = 1 + 0.015 * Math.sin(stage.localT * Math.PI);
+          const pullBack = isLastMove ? Math.min(1, stage.localT * 1.6) : this.easeOutQuint(stage.localT);
+          targetZoom = this.lerp(effPeakZoom * 0.985, 1.0, pullBack);
+          targetRot = 0;
         }
+      }
 
-        for (let i = this.ribbonPoints.length - 1; i >= 0; i--) {
-          const rp = this.ribbonPoints[i];
-          rp.age += 16;
-          const k = 1 - rp.age / rp.life;
-          if (k <= 0) {
-            this.ribbonPoints.splice(i, 1);
-            continue;
-          }
+      const focusBlend = isFinishedOrPaused ? 0 : Math.max(0, (targetZoom - 1.0) * 1.65);
+      const targetX = (!isFinishedOrPaused && mv)
+        ? this.lerp(this.w / 2, boardX + (mv.to[0] + 0.5) * sq, focusBlend)
+        : this.w / 2;
+      const targetY = (!isFinishedOrPaused && mv)
+        ? this.lerp(boardY + boardSize / 2, boardY + (mv.to[1] + 0.5) * sq, focusBlend)
+        : boardY + boardSize / 2;
+
+      const ease = isFinishedOrPaused ? 0.32 : 0.15;
+      this.camZoom = this.lerp(this.camZoom, targetZoom, ease);
+      this.camRot = this.lerp(this.camRot, targetRot, ease);
+      this.camX = this.lerp(this.camX, targetX, ease);
+      this.camY = this.lerp(this.camY, targetY, ease);
+
+      if (isFinishedOrPaused && Math.abs(this.camZoom - 1.0) < 0.012) {
+        this.camZoom = 1.0;
+        this.camRot = 0;
+        this.camX = this.w / 2;
+        this.camY = boardY + boardSize / 2;
+      }
+
+      ctx.save();
+      ctx.translate(this.w / 2 + sx, this.h / 2 + sy);
+      ctx.rotate(this.camRot);
+      ctx.scale(this.camZoom, this.camZoom);
+      ctx.translate(-this.camX, -this.camY);
+
+      ctx.fillStyle = pal.frame;
+      ctx.beginPath();
+      ctx.roundRect(boardX - 24, boardY - 24, boardSize + 48, boardSize + 48, 28);
+      ctx.fill();
+
+      for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+          const isLight = (r + c) % 2 === 0;
+          ctx.fillStyle = isLight ? pal.light : pal.dark;
+          ctx.fillRect(boardX + c * sq, boardY + r * sq, sq + 0.6, sq + 0.6);
+        }
+      }
+
+      if (mv) {
+        const fx = boardX + (mv.from[0] + 0.5) * sq;
+        const fy = boardY + (mv.from[1] + 0.5) * sq;
+        const tx = boardX + (mv.to[0] + 0.5) * sq;
+        const ty = boardY + (mv.to[1] + 0.5) * sq;
+        const accent = mv.badge === '!!' ? '#38bdf8' : ((mv.isCheck || mv.isMate) ? '#f43f5e' : '#4ade80');
+
+        if (stage.phase === 'strike' || stage.phase === 'impact' || stage.phase === 'payoff') {
           ctx.save();
-          ctx.globalAlpha = k * 0.26;
           ctx.fillStyle = accent;
-          ctx.beginPath();
-          ctx.arc(rp.x, rp.y, sq * 0.18 * k, 0, Math.PI * 2);
-          ctx.fill();
+          ctx.globalAlpha = stage.phase === 'strike' ? 0.25 * stage.localT : 0.38;
+          ctx.fillRect(boardX + mv.from[0] * sq, boardY + mv.from[1] * sq, sq, sq);
+          ctx.fillRect(boardX + mv.to[0] * sq, boardY + mv.to[1] * sq, sq, sq);
           ctx.restore();
         }
 
-        ctx.save();
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.25)';
-        ctx.beginPath();
-        ctx.ellipse(px, py + sq * 0.28, sq * 0.26, sq * 0.1, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
+        if (this.tracks.showArrow && mv.piece && (stage.phase === 'strike' || stage.phase === 'impact' || stage.phase === 'payoff')) {
+          const drawT = stage.phase === 'strike' ? this.easeInOutQuart(stage.localT) : 1.0;
+          if (drawT > 0.02) {
+            const curX = this.lerp(fx, tx, drawT);
+            const curY = this.lerp(fy, ty, drawT);
+            const alpha = stage.phase === 'payoff' ? Math.max(0, 0.85 * (1 - stage.localT * 0.85)) : 0.9;
+            ctx.save();
+            ctx.globalAlpha = alpha;
+            ctx.strokeStyle = accent;
+            ctx.lineWidth = 12;
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.moveTo(fx, fy);
+            ctx.lineTo(curX, curY);
+            ctx.stroke();
 
-        if (typeof drawCartoonPiece === 'function') drawCartoonPiece(ctx, mv.piece, px, py - lift, sq, { scale, rot });
+            if (drawT > 0.25) {
+              const ang = Math.atan2(ty - fy, tx - fx);
+              const headLen = 28;
+              ctx.fillStyle = accent;
+              ctx.beginPath();
+              ctx.moveTo(curX, curY);
+              ctx.lineTo(curX - headLen * Math.cos(ang - 0.45), curY - headLen * Math.sin(ang - 0.45));
+              ctx.lineTo(curX - headLen * Math.cos(ang + 0.45), curY - headLen * Math.sin(ang + 0.45));
+              ctx.closePath();
+              ctx.fill();
+            }
+            ctx.restore();
+          }
+        }
+
+        const board = mv.board || [];
+        for (let r = 0; r < 8; r++) {
+          for (let c = 0; c < 8; c++) {
+            const code = board[r] ? board[r][c] : null;
+            if (!code) continue;
+            const isFrom = c === mv.from[0] && r === mv.from[1];
+            const isTo = c === mv.to[0] && r === mv.to[1];
+            if (isFrom && mv.piece) continue;
+            if (isTo && mv.captured && (stage.phase === 'impact' || stage.phase === 'payoff')) continue;
+            if (typeof drawCartoonPiece === 'function') {
+              drawCartoonPiece(ctx, code, boardX + (c + 0.5) * sq, boardY + (r + 0.5) * sq, sq);
+            }
+          }
+        }
+
+        if (mv.piece) {
+          let px = fx;
+          let py = fy;
+          let lift = 0;
+          let scale = 1;
+          let rot = 0;
+
+          if (stage.phase === 'setup') {
+            scale = 1 + 0.04 * Math.sin(stage.localT * Math.PI);
+          } else if (stage.phase === 'strike') {
+            const e = this.easeInOutQuart(stage.localT);
+            px = this.lerp(fx, tx, e);
+            py = this.lerp(fy, ty, e);
+            lift = Math.sin(stage.localT * Math.PI) * (isBig ? 28 : 16);
+            scale = 1 + 0.1 * Math.sin(stage.localT * Math.PI);
+            rot = (tx >= fx ? 1 : -1) * 0.08 * Math.sin(stage.localT * Math.PI);
+          } else if (stage.phase === 'impact') {
+            px = tx;
+            py = ty;
+            scale = 1 + 0.14 * Math.sin(stage.localT * Math.PI);
+          } else {
+            px = tx;
+            py = ty;
+            scale = this.lerp(1.06, 1.0, stage.localT);
+          }
+
+          if (typeof drawCartoonPiece === 'function') {
+            drawCartoonPiece(ctx, mv.piece, px, py - lift, sq, { scale, rot });
+          }
+
+          if (this.tracks.showBadge && mv.badge && (stage.phase === 'impact' || stage.phase === 'payoff')) {
+            ctx.save();
+            const bx = tx + sq * 0.34;
+            const by = ty - sq * 0.34;
+            ctx.fillStyle = mv.badge === '!!' ? '#0284c7' : (mv.badge === '?!' ? '#d97706' : '#16a34a');
+            ctx.beginPath();
+            ctx.arc(bx, by, 26, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.lineWidth = 3;
+            ctx.strokeStyle = '#ffffff';
+            ctx.stroke();
+
+            ctx.fillStyle = '#ffffff';
+            ctx.font = 'bold 24px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(mv.badge, bx, by + 1);
+            ctx.restore();
+          }
+        }
       }
 
-      for (const ifr of this.impactFrames) {
-        const k = Math.min(1, ifr.age / ifr.life);
-        const s = this.lerp(1.45, 0.95, this.easeOutQuint(k));
-        ctx.save();
-        ctx.translate(ifr.x, ifr.y);
-        ctx.rotate(k * 0.45);
-        ctx.scale(s, s);
-        ctx.globalAlpha = (1 - k) * 0.9;
-        ctx.strokeStyle = ifr.color;
-        ctx.lineWidth = 6;
-        ctx.strokeRect(-ifr.size / 2, -ifr.size / 2, ifr.size, ifr.size);
-        ctx.restore();
-      }
-
-      if (this.capturedFlyer) {
+      if (this.capturedFlyer && typeof drawCartoonPiece === 'function') {
         const f = this.capturedFlyer;
-        if (typeof drawCartoonPiece === 'function') drawCartoonPiece(ctx, f.code, f.x, f.y, f.size, { rot: f.rot, alpha: f.alpha });
+        drawCartoonPiece(ctx, f.code, f.x, f.y, f.size, { rot: f.rot, alpha: f.alpha });
       }
 
       for (const sw of this.shockwaves) {
-        const k = Math.min(1, sw.age / sw.life);
-        const alpha = (1 - k) * 0.65;
+        const p = Math.min(1, sw.age / Math.max(1, sw.life));
+        const r = this.lerp(sw.startR, sw.maxR, this.easeOutQuint(p));
         ctx.save();
-        ctx.globalAlpha = alpha;
-        const radGrad = ctx.createRadialGradient(sw.x, sw.y, sw.radius * 0.1, sw.x, sw.y, sw.radius);
-        radGrad.addColorStop(0, sw.color);
-        radGrad.addColorStop(1, 'rgba(255,255,255,0)');
-        ctx.fillStyle = radGrad;
+        ctx.globalAlpha = (1 - p) * 0.65;
+        ctx.strokeStyle = sw.color;
+        ctx.lineWidth = 6 * (1 - p * 0.6);
         ctx.beginPath();
-        ctx.arc(sw.x, sw.y, sw.radius, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.arc(sw.x, sw.y, r, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      for (const fr of this.impactFrames) {
+        const p = Math.min(1, fr.age / Math.max(1, fr.life));
+        const s = fr.size * (1 + p * 0.25);
+        ctx.save();
+        ctx.globalAlpha = (1 - p) * 0.55;
+        ctx.strokeStyle = fr.color;
+        ctx.lineWidth = 4;
+        ctx.strokeRect(fr.x - s / 2, fr.y - s / 2, s, s);
         ctx.restore();
       }
 
       for (const pt of this.particles) {
-        const k = Math.min(1, pt.age / pt.life);
+        const p = Math.min(1, pt.age / Math.max(1, pt.life));
         ctx.save();
-        ctx.globalAlpha = (1 - k) * 0.9;
+        ctx.globalAlpha = 1 - p;
         ctx.fillStyle = pt.color;
         ctx.beginPath();
-        ctx.arc(pt.x, pt.y, pt.r * (1 - k * 0.5), 0, Math.PI * 2);
+        ctx.arc(pt.x, pt.y, pt.r * (1 - p * 0.4), 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
       }
 
-      if (this.tracks.showBadge && mv.badge && (stage.phase === 'impact' || stage.phase === 'payoff')) {
-        const bx = boardX + (mv.to[0] + 0.84) * sq;
-        const by = boardY + (mv.to[1] + 0.16) * sq;
-        const popScale = stage.phase === 'impact'
-          ? this.lerp(0.45, 1.08, this.easeOutBackSoft(stage.localT))
-          : 1.0 + 0.04 * Math.sin(stage.localT * Math.PI * 2);
+      ctx.restore();
 
+      if (this.softFlashAlpha > 0) {
         ctx.save();
-        ctx.translate(bx, by);
-        ctx.scale(popScale, popScale);
-        ctx.shadowColor = 'rgba(0,0,0,0.35)';
-        ctx.shadowBlur = 12;
-
-        const badgeBg = mv.badge === '!!' ? '#0ea5e9' : (mv.badge === '★' ? '#22c55e' : (mv.badge === '?!' ? '#f59e0b' : '#16a34a'));
-        ctx.fillStyle = badgeBg;
-        ctx.beginPath();
-        ctx.arc(0, 0, 40, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.lineWidth = 5;
-        ctx.strokeStyle = '#ffffff';
-        ctx.stroke();
-
-        ctx.shadowBlur = 0;
+        ctx.globalAlpha = this.softFlashAlpha;
         ctx.fillStyle = '#ffffff';
-        ctx.font = 'bold 34px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(mv.badge, 0, 2);
+        ctx.fillRect(0, 0, this.w, this.h);
         ctx.restore();
       }
+
+      if (this.tracks.showPhaseHud && mv) {
+        ctx.save();
+        ctx.fillStyle = 'rgba(12, 18, 13, 0.78)';
+        ctx.beginPath();
+        ctx.roundRect(70, 95, this.w - 140, 82, 22);
+        ctx.fill();
+
+        ctx.fillStyle = '#f8fafc';
+        ctx.font = 'bold 30px sans-serif';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(`${this.currentIdx + 1}/${this.moves.length} · ${mv.label}`, 102, 136);
+
+        const beatNum = Math.floor(stage.t * (isBig ? 4 : 2)) + 1;
+        ctx.fillStyle = '#7dd3fc';
+        ctx.textAlign = 'right';
+        ctx.fillText(`${this.bpm} BPM · BEAT ${beatNum}`, this.w - 102, 136);
+        ctx.restore();
+      }
+    } catch (err) {
+      try { ctx.restore(); } catch (e) {}
+      this.resetCameraInstant();
     }
-
-    ctx.restore();
-
-    // Soft vignette & subtle impact flash in screen space
-    const vig = ctx.createRadialGradient(this.w / 2, this.h / 2, 520, this.w / 2, this.h / 2, 1180);
-    vig.addColorStop(0, 'rgba(0,0,0,0)');
-    vig.addColorStop(1, 'rgba(0,0,0,0.34)');
-    ctx.fillStyle = vig;
-    ctx.fillRect(0, 0, this.w, this.h);
-
-    if (this.softFlashAlpha > 0) {
-      ctx.save();
-      ctx.globalAlpha = this.softFlashAlpha;
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, this.w, this.h);
-      ctx.restore();
-    }
-
-    if (this.tracks.showPhaseHud && mv) {
-      ctx.save();
-      ctx.fillStyle = 'rgba(12, 18, 13, 0.72)';
-      ctx.beginPath();
-      ctx.roundRect(70, 95, this.w - 140, 82, 22);
-      ctx.fill();
-
-      ctx.fillStyle = '#f8fafc';
-      ctx.font = 'bold 30px sans-serif';
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(`${this.currentIdx + 1}/${this.moves.length} · ${mv.label}`, 102, 136);
-
-      const beatNum = Math.floor((this.moveElapsed / Math.max(1, scaledDur)) * (isBig ? 4 : 2)) + 1;
-      ctx.fillStyle = '#7dd3fc';
-      ctx.textAlign = 'right';
-      ctx.fillText(`${this.bpm} BPM · BEAT ${beatNum}`, this.w - 102, 136);
-      ctx.restore();
-    }
-  }
   }
 }

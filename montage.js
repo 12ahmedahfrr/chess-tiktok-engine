@@ -1,4 +1,3 @@
-
 function pickSupportedVideoMimeType() {
   if (typeof MediaRecorder === 'undefined') return '';
   const candidates = [
@@ -40,19 +39,17 @@ function buildMontage(inputText, customGlow, overrides = {}) {
   const fallback = '1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. Bxf7+!! Kxf7 5. Nxe5+ Nxe5 6. Qh5+';
   const source = raw || fallback;
 
-  const game = new Chess();
-  let startFen = null;
+  const game = typeof Chess !== 'undefined' ? new Chess() : null;
+  if (!game) return [];
+
+  const lines = source.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
   let tokens = [];
 
-  // 1) Check if input starts with a FEN line
-  const lines = source.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
   if (lines.length && /^[rnbqkRNBQK1-8]+\/[rnbqkRNBQK1-8]+/.test(lines[0])) {
-    startFen = lines[0];
-    game.load(startFen);
+    game.load(lines[0]);
     const rest = lines.slice(1).join(' ');
     tokens = rest.replace(/\d+\.+/g, ' ').split(/[\s,]+/).filter(Boolean);
   } else {
-    // 2) Extract clean move tokens (preserving user annotations like !! or ?!)
     const cleaned = source
       .replace(/\[[^\]]*\]/g, ' ')
       .replace(/\{[^}]*\}/g, ' ')
@@ -62,7 +59,9 @@ function buildMontage(inputText, customGlow, overrides = {}) {
     tokens = cleaned.split(/[\s,]+/).filter(Boolean);
   }
 
-  // If no moves provided (FEN only), return static snapshot step
+  const bpm = Math.min(220, Math.max(60, Number(overrides.bpm) || 128));
+  const beatMs = 60000 / bpm;
+
   if (!tokens.length) {
     return [{
       index: 0,
@@ -72,22 +71,14 @@ function buildMontage(inputText, customGlow, overrides = {}) {
       to: [4, 6],
       piece: null,
       captured: null,
+      isCheck: false,
+      isMate: false,
       badge: overrides[0] || null,
       glow: customGlow || '#81b64c',
-      dur: (() => {
-        const isClimax = Boolean(item.inMate || badge === '!!' || badge === '!');
-        const isAction = Boolean(item.inCheck || captured || badge === '?!');
-        const mult = isClimax ? 1.5 : (isAction ? 1.15 : 0.9);
-        return Math.max(420, Math.min(1850, Math.round(beatMs * mult)));
-      })()
-        ? Math.round(beatMs * 2)
-        : (item.inCheck || captured || badge === '!' || badge === '?!')
-          ? Math.round(beatMs * 1.5)
-          : Math.round(beatMs * 1)
+      dur: Math.round(beatMs)
     }];
   }
 
-  // Play all moves legally, keeping the last 6 climax moves if PGN is long
   const played = [];
   for (let i = 0; i < tokens.length; i++) {
     const rawTok = tokens[i];
@@ -97,7 +88,7 @@ function buildMontage(inputText, customGlow, overrides = {}) {
       .replace(/0-0/g, 'O-O')
       .replace(/[!?★]+$/g, '');
     const snapshotBefore = boardFromChess(game);
-    let mv = game.move(cleanSan, { sloppy: true });
+    const mv = game.move(cleanSan, { sloppy: true });
     if (!mv) continue;
 
     played.push({
@@ -109,13 +100,7 @@ function buildMontage(inputText, customGlow, overrides = {}) {
     });
   }
 
-  const slice = played;
-  const totalBudget = 13500;
-  const bpm = Math.min(220, Math.max(60, Number(overrides.bpm) || 128));
-  const beatMs = 60000 / bpm;
-  const baseBeatDur = Math.max(650, Math.min(1600, Math.round(beatMs)));
-
-  return slice.map((item, idx) => {
+  return played.map((item, idx) => {
     const from = sqToRC(item.mv.from);
     const to = sqToRC(item.mv.to);
     const piece = item.mv.color + item.mv.piece.toUpperCase();
@@ -124,6 +109,11 @@ function buildMontage(inputText, customGlow, overrides = {}) {
     const explicitBadge = detectExplicitBadge(item.rawTok);
     const badge = overrides[idx] !== undefined ? (overrides[idx] || null) : explicitBadge;
     const glow = customGlow || (item.inMate || item.inCheck ? '#e02828' : (captured ? '#f6f669' : '#81b64c'));
+
+    const isClimax = Boolean(item.inMate || badge === '!!' || badge === '!');
+    const isAction = Boolean(item.inCheck || captured || badge === '?!');
+    const mult = isClimax ? 1.5 : (isAction ? 1.15 : 0.92);
+    const dur = Math.max(420, Math.min(1850, Math.round(beatMs * mult)));
 
     return {
       index: idx,
@@ -137,11 +127,7 @@ function buildMontage(inputText, customGlow, overrides = {}) {
       isMate: item.inMate,
       badge,
       glow,
-      dur: (item.inMate || badge === '!!')
-        ? Math.round(baseBeatDur * 1.5)
-        : (item.inCheck || captured || badge === '!' || badge === '?!')
-          ? Math.round(baseBeatDur * 1.15)
-          : baseBeatDur
+      dur
     };
   });
-
+}
