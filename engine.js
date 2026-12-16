@@ -703,15 +703,5 @@ class TikTokChessEngine {
       ctx.restore();
     }
   }
-}
-
-
-    } catch (err) {
-      try { ctx.restore(); } catch (e) {}
-      this.camZoom = 1.0;
-      this.camRot = 0;
-      this.camX = this.w / 2;
-      this.camY = (this.h - 880) / 2 - 20 + 440;
-      return;
-    }
+  }
 }
