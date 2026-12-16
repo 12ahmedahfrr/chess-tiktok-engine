@@ -59,6 +59,7 @@
     try { if (typeof SoundEngine !== 'undefined') sound = new SoundEngine(); } catch (e) {}
 
     const engine = new TikTokChessEngine(canvas, sound);
+    window.engine = engine;
     const statusText = document.getElementById('statusText') || { textContent: '' };
 
     function pickMimeType() {
@@ -557,6 +558,33 @@
 
       <audio id="bgMusicPlayer" controls preload="metadata" style="width:100%;height:32px;"></audio>
     </div>
+
+
+<div id="perspectiveBox" style="margin:10px 0;padding:10px;border-radius:10px;background:rgba(255,255,255,0.06);display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+  <label for="videoSideSelect" style="font-weight:700;">منظور الفيديو (لمن الفيديو):</label>
+  <select id="videoSideSelect" style="padding:6px 12px;border-radius:8px;background:#182218;color:#fff;border:1px solid #4ade80;">
+    <option value="white">الأبيض (منظور الأبيض)</option>
+    <option value="black">الأسود (منظور الأسود)</option>
+  </select>
+</div>
+
+
+<script>
+(function() {
+  var sel = document.getElementById('videoSideSelect');
+  if (!sel) return;
+  function applySide() {
+    var val = sel.value === 'black' ? 'black' : 'white';
+    if (window.engine && typeof window.engine.setPerspective === 'function') {
+      window.engine.setPerspective(val);
+    } else if (window.engine && window.engine.tracks) {
+      window.engine.tracks.perspective = val;
+    }
+  }
+  sel.addEventListener('change', applySide);
+  setTimeout(applySide, 300);
+})();
+</script>
 
 </body>
 </html>

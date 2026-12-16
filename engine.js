@@ -47,8 +47,20 @@ class TikTokChessEngine {
       shakeIntensity: 1.0,
       showArrow: true,
       showBadge: true,
-      showPhaseHud: true
+      showPhaseHud: true,
+      perspective: 'white'
     };
+  }
+
+  setPerspective(side) {
+    this.tracks.perspective = side === 'black' ? 'black' : 'white';
+  }
+
+  toViewRC(col, row) {
+    if (this.tracks.perspective === 'black') {
+      return [7 - col, 7 - row];
+    }
+    return [col, row];
   }
 
   getBoardRect() {
