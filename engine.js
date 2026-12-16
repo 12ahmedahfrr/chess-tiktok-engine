@@ -38,6 +38,7 @@ class TikTokChessEngine {
 
     this.onProgress = null;
     this.bpm = 128;
+    this.playbackSpeed = 1.0;
     this.beatCounter = 0;
     this.beatTimer = 0;
 
@@ -50,6 +51,20 @@ class TikTokChessEngine {
       showPhaseHud: true,
       perspective: 'white'
     };
+  }
+
+  setPlaybackSpeed(spd) {
+    const val = Number(spd) || 1.0;
+    this.playbackSpeed = Math.max(0.5, Math.min(2.0, val));
+  }
+
+  jumpToMove(index) {
+    if (!Array.isArray(this.moves) || !this.moves.length) return;
+    this.playing = false;
+    this.currentIdx = Math.max(0, Math.min(this.moves.length - 1, Number(index) || 0));
+    this.moveElapsed = 0;
+    this.resetCameraInstant();
+    if (typeof this.render === 'function') this.render();
   }
 
   setBoardTheme(themeName) {
@@ -272,7 +287,7 @@ class TikTokChessEngine {
       return;
     }
 
-    this.moveElapsed += ms;
+    this.moveElapsed += ms * (this.playbackSpeed || 1.0);
     const stage = this.getStageInfo(mv, this.moveElapsed);
 
     if (stage.phase !== this.lastPhase) {

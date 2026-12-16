@@ -636,5 +636,64 @@
 })();
 </script>
 
+
+<div id="advancedStudioBar" style="margin:10px 0;padding:10px;border-radius:10px;background:rgba(255,255,255,0.06);display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+  <label for="speedSelect" style="font-weight:700;">السرعة:</label>
+  <select id="speedSelect" style="padding:6px 10px;border-radius:8px;background:#182218;color:#fff;border:1px solid #4ade80;">
+    <option value="0.75">0.75x (هادئ)</option>
+    <option value="1" selected>1.0x (قياسي)</option>
+    <option value="1.25">1.25x (سريع)</option>
+    <option value="1.5">1.5x (حماسي)</option>
+  </select>
+  <label for="moveScrubber" style="font-weight:700;">النقلة:</label>
+  <input type="range" id="moveScrubber" min="0" max="0" value="0" style="flex:1;min-width:120px;accent-color:#4ade80;">
+  <button type="button" id="resetViewBtn" style="padding:6px 12px;border-radius:8px;background:#1f2937;color:#fff;border:1px solid #4ade80;cursor:pointer;">إعادة ضبط 1:1</button>
+</div>
+
+
+<script>
+(function() {
+  var speedSel = document.getElementById('speedSelect');
+  var scrubber = document.getElementById('moveScrubber');
+  var resetBtn = document.getElementById('resetViewBtn');
+
+  if (speedSel) {
+    speedSel.addEventListener('change', function() {
+      if (window.engine && typeof window.engine.setPlaybackSpeed === 'function') {
+        window.engine.setPlaybackSpeed(speedSel.value);
+      }
+    });
+  }
+
+  if (scrubber) {
+    scrubber.addEventListener('input', function() {
+      if (window.engine && typeof window.engine.jumpToMove === 'function') {
+        window.engine.jumpToMove(Number(scrubber.value));
+      }
+    });
+  }
+
+  if (resetBtn) {
+    resetBtn.addEventListener('click', function() {
+      if (window.engine) {
+        window.engine.camZoom = 1.0;
+        window.engine.camRot = 0;
+        if (typeof window.engine.resetCameraInstant === 'function') window.engine.resetCameraInstant();
+        if (typeof window.engine.render === 'function') window.engine.render();
+      }
+    });
+  }
+
+  setInterval(function() {
+    if (!window.engine || !scrubber) return;
+    var total = Array.isArray(window.engine.moves) ? window.engine.moves.length : 0;
+    scrubber.max = Math.max(0, total - 1);
+    if (document.activeElement !== scrubber) {
+      scrubber.value = String(Math.max(0, window.engine.currentIdx || 0));
+    }
+  }, 250);
+})();
+</script>
+
 </body>
 </html>
