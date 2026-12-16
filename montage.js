@@ -1,3 +1,22 @@
+
+function pickSupportedVideoMimeType() {
+  if (typeof MediaRecorder === 'undefined') return '';
+  const candidates = [
+    'video/webm;codecs=vp8,opus',
+    'video/webm;codecs=vp9,opus',
+    'video/webm;codecs=vp8',
+    'video/webm;codecs=vp9',
+    'video/webm',
+    'video/mp4'
+  ];
+  for (const t of candidates) {
+    if (typeof MediaRecorder.isTypeSupported === 'function' && MediaRecorder.isTypeSupported(t)) {
+      return t;
+    }
+  }
+  return '';
+}
+
 function boardFromChess(game) {
   return game.board().map(row =>
     row.map(cell => (cell ? cell.color + cell.type.toUpperCase() : null))
@@ -65,7 +84,7 @@ function buildMontage(inputText, customGlow, overrides = {}) {
     const rawTok = tokens[i];
     const cleanSan = rawTok.replace(/[!?★]+$/g, '');
     const snapshotBefore = boardFromChess(game);
-    let mv = game.move(cleanSan).replace(/[!?]+/g, ''), { sloppy: true });
+    let mv = game.move(cleanSan, { sloppy: true });
     if (!mv) continue;
 
     played.push({
