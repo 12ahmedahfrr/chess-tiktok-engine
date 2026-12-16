@@ -72,29 +72,35 @@
     }
 
     function buildAuto() {
-      const text = document.getElementById('movesInput').value;
+      const inputEl = document.getElementById('movesInput');
+      const text = inputEl ? inputEl.value : '';
       try {
+        if (typeof buildMontage !== 'function') {
+          statusText.textContent = 'خطأ: لم يتم تحميل montage.js';
+          return;
+        }
         const seq = buildMontage(text, null, {});
         engine.setMoves(seq);
         engine.render();
         statusText.textContent = `تم تجهيز ${seq.length} نقلات تلقائياً`;
       } catch (err) {
-        console.error(err);
-        statusText.textContent = 'تنبيه: تعذر تحليل بعض رموز النقلات، راجع صيغة PGN';
+        console.error('buildAuto error:', err);
+        statusText.textContent = `خطأ في تجهيز النقلات: ${err && err.message ? err.message : err}`;
       }
     }
 
     function runAuto(pgn) {
-      document.getElementById('movesInput').value = pgn;
+      const inputEl = document.getElementById('movesInput');
+      if (inputEl) inputEl.value = pgn;
       try { if (sound && sound.unlock) sound.unlock(); } catch (e) {}
       buildAuto();
-      engine.restart();
+      try { engine.restart(); } catch (e) { console.error(e); }
     }
 
     document.getElementById('autoPlayBtn').onclick = () => {
       try { if (sound && sound.unlock) sound.unlock(); } catch (e) {}
       buildAuto();
-      engine.restart();
+      try { engine.restart(); } catch (e) { console.error(e); }
     };
 
     let mediaRecorder = null;
@@ -122,13 +128,13 @@
       }
 
       if (typeof MediaRecorder === 'undefined' || typeof canvas.captureStream !== 'function') {
-        statusText.textContent = 'متصفح الهاتف لا يدعم تسجيل الفيديو مباشرة؛ جرّب متصفح كمبيوتر';
+        statusText.textContent = 'المتصفح لا يدعم تسجيل الفيديو مباشرة؛ جرّب متصفح كمبيوتر';
         return;
       }
 
       try { if (sound && sound.unlock) sound.unlock(); } catch (e) {}
       buildAuto();
-      engine.restart();
+      try { engine.restart(); } catch (e) {}
 
       chunks = [];
       const stream = canvas.captureStream(30);
@@ -160,7 +166,7 @@
         const finalType = mediaRecorder.mimeType || mime || 'video/webm';
         const blob = new Blob(chunks, { type: finalType });
         if (!blob || blob.size < 2048) {
-          statusText.textContent = 'تعذر إنشاء ملف فيديو صالح على هذا المتصفح — جرّب متصفح كمبيوتر';
+          statusText.textContent = 'تعذر إنشاء ملف فيديو صالح على هذا المتصفح';
           return;
         }
         const ext = finalType.includes('mp4') ? 'mp4' : 'webm';
@@ -178,16 +184,16 @@
       try {
         mediaRecorder.start(250);
         isRecordingVideo = true;
-        statusText.textContent = 'جاري التصدير التلقائي...';
+        statusText.textContent = 'جاري التصدير التلقائي... 0%';
       } catch (err) {
         isRecordingVideo = false;
-        statusText.textContent = 'فشل بدء التسجيل على هذا الجهاز — جرّب متصفح كمبيوتر';
+        statusText.textContent = 'فشل بدء التسجيل على هذا الجهاز';
         return;
       }
 
-      const totalMs = (Array.isArray(engine.moves)
+      const totalMs = Array.isArray(engine.moves)
         ? engine.moves.reduce((acc, m) => acc + engine.getBeatSyncedDur(m), 0)
-        : 5000);
+        : 5000;
       const safetyMs = Math.max(4000, Math.round(totalMs * 1.5) + 1500);
 
       recordSafetyTimer = setTimeout(() => {
@@ -197,87 +203,37 @@
 
     let lastTime = performance.now();
     function loop(now) {
-      const dt = Math.min(50, Math.max(0, now - lastTime));
-      lastTime = now;
-      const wasPlaying = engine.playing;
-      engine.update(dt);
-      engine.render();
-      if (typeof isRecordingVideo !== 'undefined' && isRecordingVideo && Array.isArray(engine.moves) && engine.moves.length > 0) {
-        const pct = Math.min(99, Math.round(((engine.currentIdx + Math.min(1, engine.moveElapsed / Math.max(1, engine.getBeatSyncedDur(engine.moves[engine.currentIdx] || {})))) / engine.moves.length) * 100));
-        statusText.textContent = `جاري التصدير التلقائي... ${pct}%`;
-      }
-      if (wasPlaying && !engine.playing) {
-        if (isRecordingVideo) {
-          stopRecordingSafely();
-        } else {
-          statusText.textContent = 'اكتمل العرض التلقائي — اضغط تشغيل تلقائي للإعادة';
+      try {
+        const dt = Math.min(50, Math.max(0, now - lastTime));
+        lastTime = now;
+        const wasPlaying = Boolean(engine && engine.playing);
+        if (engine && typeof engine.update === 'function') engine.update(dt);
+        if (engine && typeof engine.render === 'function') engine.render();
+
+        if (isRecordingVideo && engine && Array.isArray(engine.moves) && engine.moves.length > 0) {
+          const curMove = engine.moves[engine.currentIdx] || {};
+          const dur = Math.max(1, typeof engine.getBeatSyncedDur === 'function' ? engine.getBeatSyncedDur(curMove) : 1000);
+          const prog = Math.min(1, Math.max(0, (engine.moveElapsed || 0) / dur));
+          const pct = Math.min(99, Math.round(((engine.currentIdx + prog) / engine.moves.length) * 100));
+          statusText.textContent = `جاري التصدير التلقائي... ${pct}%`;
         }
+
+        if (wasPlaying && engine && !engine.playing) {
+          if (isRecordingVideo) {
+            stopRecordingSafely();
+          } else {
+            statusText.textContent = 'اكتمل العرض التلقائي — اضغط تشغيل تلقائي للإعادة';
+          }
+        }
+      } catch (err) {
+        console.error('loop error:', err);
       }
       requestAnimationFrame(loop);
     }
 
     buildAuto();
-      engine.restart();
-    }
+    requestAnimationFrame(loop);
 
-    document.getElementById('autoPlayBtn').onclick = () => {
-      try { if (sound && sound.unlock) sound.unlock(); } catch (e) {}
-      buildAuto();
-      engine.restart();
-    };
-
-    let mediaRecorder = null;
-    let chunks = [];
-    document.getElementById('recordBtn').onclick = () => {
-      if (mediaRecorder && mediaRecorder.state === 'recording') {
-        mediaRecorder.stop();
-        return;
-      }
-      try { if (sound && sound.unlock) sound.unlock(); } catch (e) {}
-      buildAuto();
-      engine.restart();
-
-      const stream = canvas.captureStream(60);
-      if (sound && sound.dest && sound.dest.stream) {
-        sound.dest.stream.getAudioTracks().forEach(t => stream.addTrack(t));
-      }
-      chunks = [];
-      const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9') ? 'video/webm;codecs=vp9' : 'video/webm';
-      mediaRecorder = new MediaRecorder(stream, { mimeType: mime });
-      mediaRecorder.ondataavailable = e => { if (e.data.size > 0) chunks.push(e.data); };
-      mediaRecorder.onstop = () => {
-        const blob = new Blob(chunks, { type: 'video/webm' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = 'chess-tiktok-auto.webm';
-        a.click();
-        statusText.textContent = 'تم تصدير الفيديو تلقائياً';
-      };
-      mediaRecorder.start();
-      statusText.textContent = 'جاري التصدير التلقائي...';
-
-      const totalMs = engine.moves.reduce((acc, m) => acc + engine.getBeatSyncedDur(m), 0) + 400;
-
-      setTimeout(() => {
-        if (mediaRecorder && mediaRecorder.state === 'recording') mediaRecorder.stop();
-      }, totalMs);
-    };
-
-    let lastTime = performance.now();
-    function loop(now) {
-      const dt = Math.min(50, now - lastTime);
-      lastTime = now;
-      const wasPlaying = engine.playing;
-      engine.update(dt);
-      engine.render();
-      if (wasPlaying && !engine.playing) {
-        statusText.textContent = 'اكتمل العرض التلقائي — اضغط تشغيل تلقائي للإعادة';
-      }
-      requestAnimationFrame(loop);
-    }
-
-    buildAuto();
     requestAnimationFrame(loop);
   </script>
 </body>
