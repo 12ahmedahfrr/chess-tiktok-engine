@@ -1111,5 +1111,119 @@
 })();
 </script>
 
+
+<script type="module">
+  import { FFmpeg } from 'https://cdn.jsdelivr.net/npm/@ffmpeg/ffmpeg@0.12.10/dist/esm/index.js';
+  import { fetchFile, toBlobURL } from 'https://cdn.jsdelivr.net/npm/@ffmpeg/util@0.12.1/dist/esm/index.js';
+
+  const recordBtn = document.getElementById('recordBtn');
+  const statusText = document.getElementById('statusText');
+  const canvas = document.getElementById('stage');
+
+  let ffmpeg = null;
+  let isExporting = false;
+
+  async function ensureFFmpeg() {
+    if (ffmpeg) return ffmpeg;
+    ffmpeg = new FFmpeg();
+    const baseURL = 'https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.6/dist/esm';
+    await ffmpeg.load({
+      coreURL: await toBlobURL(`${baseURL}/ffmpeg-core.js`, 'text/javascript'),
+      wasmURL: await toBlobURL(`${baseURL}/ffmpeg-core.wasm`, 'application/wasm'),
+    });
+    return ffmpeg;
+  }
+
+  async function exportCanvasAsMp4() {
+    if (isExporting || !canvas) return;
+    isExporting = true;
+
+    try {
+      if (statusText) statusText.textContent = 'جاري تجهيز محرك التصدير...';
+      const ff = await ensureFFmpeg();
+
+      if (typeof buildAuto === 'function') buildAuto();
+      if (window.engine && typeof window.engine.restart === 'function') {
+        window.engine.restart();
+        window.engine.playing = true;
+      }
+
+      const fps = 30;
+      const intervalMs = Math.round(1000 / fps);
+      const maxDurationMs = 12000;
+      const frames = [];
+      const startTs = performance.now();
+
+      if (statusText) statusText.textContent = 'جاري التقاط إطارات المونتاج 720x720...';
+
+      while (performance.now() - startTs < maxDurationMs) {
+        if (window.engine && typeof window.engine.update === 'function') {
+          window.engine.update(intervalMs);
+        }
+        if (window.engine && typeof window.engine.render === 'function') {
+          window.engine.render();
+        }
+        frames.push(canvas.toDataURL('image/jpeg', 0.85));
+
+        if (window.engine && window.engine.playing === false && frames.length >= fps * 2) {
+          break;
+        }
+        await new Promise((r) => setTimeout(r, intervalMs));
+      }
+
+      if (window.engine) window.engine.playing = false;
+
+      if (frames.length === 0) {
+        if (statusText) statusText.textContent = 'لم يتم التقاط أي إطارات للتصدير';
+        return;
+      }
+
+      if (statusText) statusText.textContent = `جاري تجميع ${frames.length} إطار في ملف MP4...`;
+
+      for (let i = 0; i < frames.length; i++) {
+        const idxStr = String(i).padStart(4, '0');
+        await ff.writeFile(`frame_${idxStr}.jpg`, await fetchFile(frames[i]));
+      }
+
+      await ff.exec([
+        '-framerate', String(fps),
+        '-i', 'frame_%04d.jpg',
+        '-c:v', 'libx264',
+        '-pix_fmt', 'yuv420p',
+        '-movflags', '+faststart',
+        'output.mp4'
+      ]);
+
+      const data = await ff.readFile('output.mp4');
+      const blob = new Blob([data.buffer], { type: 'video/mp4' });
+      const url = URL.createObjectURL(blob);
+
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'chess-tiktok-montage.mp4';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+
+      setTimeout(() => URL.revokeObjectURL(url), 8000);
+      if (statusText) statusText.textContent = `تم تصدير MP4 بنجاح (${(blob.size / (1024 * 1024)).toFixed(2)} MB)`;
+    } catch (err) {
+      console.error('FFmpeg export error:', err);
+      if (statusText) {
+        statusText.textContent = 'تعذر التصدير عبر FFmpeg في هذا المتصفح (قد يتطلب ترويسات SharedArrayBuffer أو مساحة ذاكرة أكبر)';
+      }
+    } finally {
+      isExporting = false;
+    }
+  }
+
+  if (recordBtn) {
+    recordBtn.onclick = (e) => {
+      e.preventDefault();
+      exportCanvasAsMp4();
+    };
+  }
+</script>
+
 </body>
 </html>
