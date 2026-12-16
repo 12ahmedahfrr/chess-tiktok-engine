@@ -38,7 +38,7 @@
     <div class="status" id="statusText">جاهز</div>
   </div>
 
-  <canvas id="stage" width="1080" height="1080"></canvas>
+  <canvas id="stage" width="720" height="720"></canvas>
 
   <script src="chess.min.js"></script>
   <script>
@@ -410,7 +410,7 @@
       chunks = [];
       const stream = canvas.captureStream(60);
       const mime = pickMimeType();
-      const recOpts = { videoBitsPerSecond: 8000000 };
+      const recOpts = { videoBitsPerSecond: 4500000 };
       if (mime) recOpts.mimeType = mime;
       try {
         mediaRecorder = new MediaRecorder(stream, recOpts);
