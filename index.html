@@ -318,7 +318,11 @@
           statusText.textContent = 'خطأ: لم يتم تحميل montage.js';
           return;
         }
-        const seq = buildMontage(text, null, { bpm });
+        const effectiveText = (text && text.trim()) ? text.trim() : '1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. Ng5 Bxf2+ 5. Kxf2';
+        let seq = buildMontage(effectiveText, null, { bpm });
+        if (!Array.isArray(seq) || seq.length === 0) {
+          seq = buildMontage('1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. Ng5 Bxf2+ 5. Kxf2', null, { bpm });
+        }
         engine.setMoves(seq);
         engine.camZoom = 1.0;
         engine.camRot = 0;
@@ -394,7 +398,7 @@
       const targetFps = isMobileDevice ? 30 : 60;
       const stream = canvas.captureStream(targetFps);
       const mime = pickMimeType();
-      const recOpts = { videoBitsPerSecond: 4500000 };
+      const recOpts = { videoBitsPerSecond: 2500000 };
       if (mime) recOpts.mimeType = mime;
       try {
         mediaRecorder = new MediaRecorder(stream, recOpts);
@@ -453,7 +457,7 @@
       const totalMs = Array.isArray(engine.moves) && typeof engine.getBeatSyncedDur === 'function'
         ? engine.moves.reduce((acc, m) => acc + engine.getBeatSyncedDur(m), 0)
         : 6000;
-      const safetyMs = Math.max(4500, Math.round(totalMs * 1.35) + 1800);
+      const safetyMs = Math.max(9000, Math.min(45000, Math.round(totalMs * 1.8) + 2500));
 
       recordSafetyTimer = setTimeout(() => {
         stopRecordingSafely();
