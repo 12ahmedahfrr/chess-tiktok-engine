@@ -409,12 +409,6 @@
 
       chunks = [];
       const stream = canvas.captureStream(30);
-      try {
-        if (typeof sound !== 'undefined' && sound && sound.dest && sound.dest.stream) {
-          sound.dest.stream.getAudioTracks().forEach(t => stream.addTrack(t));
-        }
-      } catch (e) {}
-
       const mime = pickMimeType();
       try {
         mediaRecorder = mime
@@ -454,7 +448,8 @@
       };
 
       try {
-        mediaRecorder.start(250);
+        if (typeof engine.render === 'function') engine.render();
+        mediaRecorder.start(200);
         isRecordingVideo = true;
         statusText.textContent = 'جاري التصدير التلقائي... 0%';
       } catch (err) {
