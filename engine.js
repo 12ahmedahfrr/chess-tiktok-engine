@@ -191,6 +191,12 @@ class TikTokChessEngine {
       this.softFlashAlpha = Math.max(0, this.softFlashAlpha - ms * 0.0006);
     }
 
+    if (this.hitStopTimer > 0) {
+      this.hitStopTimer = Math.max(0, this.hitStopTimer - ms);
+    }
+    if (this.shakeMag > 6) {
+      this.shakeMag = 6;
+    }
     if (this.shakeTimer > 0) {
       this.shakeTimer = Math.max(0, this.shakeTimer - ms);
       if (this.shakeTimer === 0) this.shakeMag = 0;
@@ -412,6 +418,16 @@ class TikTokChessEngine {
     try {
       this.ensureRoundRect(ctx);
       const { boardSize, boardX, boardY, sq } = this.getBoardRect();
+    const centerY = boardY + boardSize / 2;
+    const centerX = this.w / 2;
+    if (!this.playing || (typeof stage !== 'undefined' && stage && stage.phase === 'payoff')) {
+      this.camZoom += (1.0 - this.camZoom) * 0.18;
+      this.camRot += (0 - this.camRot) * 0.18;
+      this.camX += (centerX - this.camX) * 0.18;
+      this.camY += (centerY - this.camY) * 0.18;
+      if (Math.abs(this.camZoom - 1.0) < 0.003) this.camZoom = 1.0;
+      if (Math.abs(this.camRot) < 0.002) this.camRot = 0;
+    }
       const pal = this.palettes[this.tracks.themeIndex % this.palettes.length] || this.palettes[0];
       const mv = this.moves[this.currentIdx] || null;
       const intensity = this.getMoveIntensity(mv);
