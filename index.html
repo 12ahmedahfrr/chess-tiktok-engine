@@ -74,72 +74,153 @@
     const musicFileInput = document.getElementById('musicFileInput');
     const bgMusicPlayer = document.getElementById('bgMusicPlayer');
     const bpmInput = document.getElementById('bpmInput');
-    const autoFitBpmBtn = document.getElementById('autoFitBpmBtn');
-    if (autoFitBpmBtn && bgMusicPlayer) {
-      autoFitBpmBtn.onclick = () => {
-        const moveCount = (engine && Array.isArray(engine.moves) && engine.moves.length > 0)
-          ? engine.moves.length
-          : 12;
-        const durationSec = bgMusicPlayer.duration;
-        if (!Number.isFinite(durationSec) || durationSec <= 2) {
-          statusText.textContent = 'حمّل ملف صوتي يحتوي على مدة صالحة أولاً';
-          return;
-        }
-        // Approx 1.5 beats per average move -> totalBeats = moveCount * 1.5
-        const desiredBpm = Math.round((moveCount * 1.5 * 60) / durationSec);
-        const clampedBpm = Math.min(220, Math.max(60, desiredBpm));
-        if (bpmInput) bpmInput.value = String(clampedBpm);
-        syncBpmFromInput();
-        buildAuto();
-        statusText.textContent = `تمت ملاءمة الإيقاع تلقائياً إلى ${clampedBpm} BPM (${durationSec.toFixed(1)}s)`;
-      };
-    }
     const applyBpmBtn = document.getElementById('applyBpmBtn');
+    const autoFitBpmBtn = document.getElementById('autoFitBpmBtn');
     const toggleMusicBtn = document.getElementById('toggleMusicBtn');
     const musicVolumeRange = document.getElementById('musicVolumeRange');
     const musicVolLabel = document.getElementById('musicVolLabel');
+    const beatOffsetRange = document.getElementById('beatOffsetRange');
+    const beatOffsetLabel = document.getElementById('beatOffsetLabel');
+    const beatGridLayer = document.getElementById('beatGridLayer');
+    const moveBlocksLayer = document.getElementById('moveBlocksLayer');
+    const playheadCursor = document.getElementById('playheadCursor');
     const montageHud = document.getElementById('montageHud');
 
-    function getMusicVolumeNormalized() {
-      const raw = musicVolumeRange ? Number(musicVolumeRange.value) : 45;
-      return Math.min(1, Math.max(0, (Number.isFinite(raw) ? raw : 45) / 100));
+    let beatOffsetMs = 0;
+    let pendingOffsetTimer = null;
+
+    function getMusicVol() {
+      const v = musicVolumeRange ? Number(musicVolumeRange.value) : 50;
+      return Math.min(1, Math.max(0, (Number.isFinite(v) ? v : 50) / 100));
     }
 
-    function syncBpmFromInput() {
-      const val = parseInt(bpmInput && bpmInput.value ? bpmInput.value : '128', 10);
-      const safeBpm = Number.isFinite(val) ? Math.min(220, Math.max(60, val)) : 128;
-      if (bpmInput) bpmInput.value = String(safeBpm);
-      if (engine) {
-        engine.bpm = safeBpm;
-      }
-      if (sound) {
-        sound.bpm = safeBpm;
-      }
-      return safeBpm;
+    function syncBpm() {
+      const raw = parseInt(bpmInput && bpmInput.value ? bpmInput.value : '128', 10);
+      const bpm = Number.isFinite(raw) ? Math.min(220, Math.max(60, raw)) : 128;
+      if (bpmInput) bpmInput.value = String(bpm);
+      if (typeof engine !== 'undefined' && engine) engine.bpm = bpm;
+      if (typeof sound !== 'undefined' && sound) sound.bpm = bpm;
+      return bpm;
     }
 
-    function updateMontageHud() {
-      if (!montageHud) return;
-      const total = engine && Array.isArray(engine.moves) ? engine.moves.length : 0;
+    function renderBeatAndMoveTrack(moves) {
+      const list = Array.isArray(moves) ? moves : [];
+      const bpm = syncBpm();
+      const totalMs = Math.max(1000, list.reduce((sum, mv) => {
+        const d = (typeof engine !== 'undefined' && engine && typeof engine.getBeatSyncedDur === 'function')
+          ? engine.getBeatSyncedDur(mv)
+          : (mv.dur || 1000);
+        return sum + Math.max(200, d);
+      }, 0));
+
+      if (beatGridLayer) {
+        const beatMs = 60000 / bpm;
+        const beatCount = Math.min(64, Math.max(4, Math.round(totalMs / beatMs)));
+        beatGridLayer.innerHTML = '';
+        for (let i = 0; i < beatCount; i++) {
+          const tick = document.createElement('div');
+          tick.style.flex = '1';
+          tick.style.borderLeft = i % 4 === 0
+            ? '1px solid rgba(134, 239, 172, 0.35)'
+            : '1px solid rgba(148, 163, 184, 0.14)';
+          beatGridLayer.appendChild(tick);
+        }
+      }
+
+      if (moveBlocksLayer) {
+        moveBlocksLayer.innerHTML = '';
+        list.forEach((mv, idx) => {
+          const d = (typeof engine !== 'undefined' && engine && typeof engine.getBeatSyncedDur === 'function')
+            ? engine.getBeatSyncedDur(mv)
+            : (mv.dur || 1000);
+          const block = document.createElement('div');
+          block.dataset.moveIdx = String(idx);
+          const isAccent = Boolean(mv.isMate || mv.isCheck || mv.captured || mv.badge);
+          block.style.flex = String(Math.max(0.4, d / totalMs));
+          block.style.borderRadius = '4px';
+          block.style.display = 'flex';
+          block.style.alignItems = 'center';
+          block.style.justifyContent = 'center';
+          block.style.fontSize = '10px';
+          block.style.fontWeight = 'bold';
+          block.style.color = '#f8fafc';
+          block.style.overflow = 'hidden';
+          block.style.whiteSpace = 'nowrap';
+          block.style.background = isAccent
+            ? 'rgba(239, 68, 68, 0.45)'
+            : 'rgba(34, 197, 94, 0.28)';
+          block.style.border = isAccent
+            ? '1px solid rgba(248, 113, 113, 0.7)'
+            : '1px solid rgba(74, 222, 128, 0.4)';
+          block.textContent = mv.label || `#${idx + 1}`;
+          moveBlocksLayer.appendChild(block);
+        });
+      }
+    }
+
+    function updateTrackPlayhead() {
+      const list = (typeof engine !== 'undefined' && engine && Array.isArray(engine.moves)) ? engine.moves : [];
+      const total = list.length;
       const idx = total > 0 ? Math.min(total, (engine.currentIdx || 0) + 1) : 0;
-      const activeBpm = engine && engine.bpm ? engine.bpm : 128;
-      montageHud.textContent = `Move ${idx}/${total} • ${activeBpm} BPM`;
+      const bpm = (typeof engine !== 'undefined' && engine && engine.bpm) ? engine.bpm : 128;
+      if (montageHud) {
+        montageHud.textContent = `Move ${idx}/${total} • ${bpm} BPM`;
+      }
+
+      if (!total) {
+        if (playheadCursor) playheadCursor.style.left = '0%';
+        return;
+      }
+
+      const durations = list.map(mv => Math.max(100, (engine && typeof engine.getBeatSyncedDur === 'function')
+        ? engine.getBeatSyncedDur(mv)
+        : (mv.dur || 1000)));
+      const totalMs = durations.reduce((a, b) => a + b, 0);
+      const elapsedBefore = durations.slice(0, engine.currentIdx || 0).reduce((a, b) => a + b, 0);
+      const curElapsed = Math.min(durations[engine.currentIdx] || 0, Math.max(0, engine.moveElapsed || 0));
+      const pct = Math.min(100, Math.max(0, ((elapsedBefore + curElapsed) / Math.max(1, totalMs)) * 100));
+
+      if (playheadCursor) {
+        playheadCursor.style.left = `${pct.toFixed(2)}%`;
+      }
+
+      if (moveBlocksLayer) {
+        Array.from(moveBlocksLayer.children).forEach((el, i) => {
+          el.style.outline = (engine.playing && i === engine.currentIdx) ? '2px solid #facc15' : 'none';
+        });
+      }
     }
 
-    function startMusicWithSync() {
+    function startMusicSynced() {
+      if (pendingOffsetTimer) {
+        clearTimeout(pendingOffsetTimer);
+        pendingOffsetTimer = null;
+      }
       if (!bgMusicPlayer || !bgMusicPlayer.src) return;
-      const vol = getMusicVolumeNormalized();
+      const vol = getMusicVol();
       bgMusicPlayer.volume = vol;
       try {
-        if (sound && typeof sound.attachMusicElement === 'function') {
+        if (typeof sound !== 'undefined' && sound && typeof sound.attachMusicElement === 'function') {
           sound.attachMusicElement(bgMusicPlayer, vol);
         }
-        bgMusicPlayer.currentTime = 0;
-        bgMusicPlayer.play().catch(() => {});
+        const startAtSec = beatOffsetMs < 0 ? Math.abs(beatOffsetMs) / 1000 : 0;
+        const delayMs = beatOffsetMs > 0 ? beatOffsetMs : 0;
+        bgMusicPlayer.currentTime = startAtSec;
+        if (delayMs > 0) {
+          pendingOffsetTimer = setTimeout(() => {
+            bgMusicPlayer.play().catch(() => {});
+          }, delayMs);
+        } else {
+          bgMusicPlayer.play().catch(() => {});
+        }
       } catch (e) {}
     }
 
-    function stopMusicSync() {
+    function stopMusicSynced() {
+      if (pendingOffsetTimer) {
+        clearTimeout(pendingOffsetTimer);
+        pendingOffsetTimer = null;
+      }
       if (!bgMusicPlayer) return;
       try {
         bgMusicPlayer.pause();
@@ -149,12 +230,19 @@
 
     if (musicVolumeRange) {
       musicVolumeRange.oninput = () => {
-        const vol = getMusicVolumeNormalized();
+        const vol = getMusicVol();
         if (musicVolLabel) musicVolLabel.textContent = `${Math.round(vol * 100)}%`;
         if (bgMusicPlayer) bgMusicPlayer.volume = vol;
-        if (sound && typeof sound.setMusicVolume === 'function') {
+        if (typeof sound !== 'undefined' && sound && typeof sound.setMusicVolume === 'function') {
           sound.setMusicVolume(vol);
         }
+      };
+    }
+
+    if (beatOffsetRange) {
+      beatOffsetRange.oninput = () => {
+        beatOffsetMs = Number(beatOffsetRange.value) || 0;
+        if (beatOffsetLabel) beatOffsetLabel.textContent = `${beatOffsetMs}ms`;
       };
     }
 
@@ -165,11 +253,10 @@
           return;
         }
         try {
-          if (sound && typeof sound.unlock === 'function') sound.unlock();
+          if (typeof sound !== 'undefined' && sound && typeof sound.unlock === 'function') sound.unlock();
           if (bgMusicPlayer.paused) {
-            const vol = getMusicVolumeNormalized();
-            if (sound && typeof sound.attachMusicElement === 'function') {
-              sound.attachMusicElement(bgMusicPlayer, vol);
+            if (typeof sound !== 'undefined' && sound && typeof sound.attachMusicElement === 'function') {
+              sound.attachMusicElement(bgMusicPlayer, getMusicVol());
             }
             bgMusicPlayer.play().catch(() => {});
             statusText.textContent = 'الموسيقى قيد التشغيل';
@@ -183,19 +270,36 @@
 
     document.querySelectorAll('.bpmPresetBtn').forEach(btn => {
       btn.onclick = () => {
-        const preset = btn.getAttribute('data-bpm') || '128';
-        if (bpmInput) bpmInput.value = preset;
-        const activeBpm = syncBpmFromInput();
+        if (bpmInput) bpmInput.value = btn.getAttribute('data-bpm') || '128';
+        const bpm = syncBpm();
         buildAuto();
-        statusText.textContent = `تم ضبط الإيقاع على ${activeBpm} BPM ومطابقة النقلات`;
+        statusText.textContent = `تم ضبط الإيقاع على ${bpm} BPM ومطابقة المسار`;
       };
     });
 
     if (applyBpmBtn) {
       applyBpmBtn.onclick = () => {
-        const activeBpm = syncBpmFromInput();
+        const bpm = syncBpm();
         buildAuto();
-        statusText.textContent = `تم تطبيق الإيقاع ${activeBpm} BPM على المونتاج`;
+        statusText.textContent = `تم تطبيق الإيقاع ${bpm} BPM على النقلات`;
+      };
+    }
+
+    if (autoFitBpmBtn && bgMusicPlayer) {
+      autoFitBpmBtn.onclick = () => {
+        const moveCount = (typeof engine !== 'undefined' && engine && Array.isArray(engine.moves) && engine.moves.length > 0)
+          ? engine.moves.length
+          : 12;
+        const durSec = bgMusicPlayer.duration;
+        if (!Number.isFinite(durSec) || durSec <= 2) {
+          statusText.textContent = 'حمّل ملف صوتي ذي مدة واضحة أولاً';
+          return;
+        }
+        const bpm = Math.min(220, Math.max(60, Math.round((moveCount * 1.25 * 60) / durSec)));
+        if (bpmInput) bpmInput.value = String(bpm);
+        syncBpm();
+        buildAuto();
+        statusText.textContent = `تمت ملاءمة الإيقاع مع الصوت عند ${bpm} BPM`;
       };
     }
 
@@ -206,28 +310,31 @@
         if (bgMusicPlayer.src && bgMusicPlayer.src.startsWith('blob:')) {
           try { URL.revokeObjectURL(bgMusicPlayer.src); } catch (e) {}
         }
-        const objUrl = URL.createObjectURL(file);
-        bgMusicPlayer.src = objUrl;
-        bgMusicPlayer.volume = getMusicVolumeNormalized();
+        const url = URL.createObjectURL(file);
+        bgMusicPlayer.src = url;
+        bgMusicPlayer.volume = getMusicVol();
         bgMusicPlayer.load();
-        statusText.textContent = `تم تحميل المقطع الصوتي: ${file.name}`;
+        statusText.textContent = `تم تحميل الموسيقى: ${file.name}`;
       };
     }
 
     function buildAuto() {
       const inputEl = document.getElementById('movesInput');
       const text = inputEl ? inputEl.value : '';
-      const activeBpm = syncBpmFromInput();
+      const bpm = syncBpm();
       try {
         if (typeof buildMontage !== 'function') {
           statusText.textContent = 'خطأ: لم يتم تحميل montage.js';
           return;
         }
-        const seq = buildMontage(text, null, { bpm: activeBpm });
+        const seq = buildMontage(text, null, { bpm });
         engine.setMoves(seq);
+        engine.camZoom = 1.0;
+        engine.camRot = 0;
         engine.render();
-        updateMontageHud();
-        statusText.textContent = `تم تجهيز ${seq.length} نقلات على إيقاع ${activeBpm} BPM`;
+        renderBeatAndMoveTrack(seq);
+        updateTrackPlayhead();
+        statusText.textContent = `تم تجهيز ${seq.length} نقلات على إيقاع ${bpm} BPM`;
       } catch (err) {
         console.error('buildAuto error:', err);
         statusText.textContent = `خطأ في تجهيز النقلات: ${err && err.message ? err.message : err}`;
@@ -237,17 +344,17 @@
     function runAuto(pgn) {
       const inputEl = document.getElementById('movesInput');
       if (inputEl) inputEl.value = pgn;
-      try { if (sound && sound.unlock) sound.unlock(); } catch (e) {}
+      try { if (typeof sound !== 'undefined' && sound && sound.unlock) sound.unlock(); } catch (e) {}
       buildAuto();
       try { engine.restart(); } catch (e) { console.error(e); }
-      startMusicWithSync();
+      startMusicSynced();
     }
 
     document.getElementById('autoPlayBtn').onclick = () => {
-      try { if (sound && sound.unlock) sound.unlock(); } catch (e) {}
+      try { if (typeof sound !== 'undefined' && sound && sound.unlock) sound.unlock(); } catch (e) {}
       buildAuto();
       try { engine.restart(); } catch (e) { console.error(e); }
-      startMusicWithSync();
+      startMusicSynced();
     };
 
     let mediaRecorder = null;
@@ -261,7 +368,13 @@
         recordSafetyTimer = null;
       }
       isRecordingVideo = false;
-      stopMusicSync();
+      stopMusicSynced();
+      if (typeof engine !== 'undefined' && engine) {
+        engine.playing = false;
+        engine.camZoom = 1.0;
+        engine.camRot = 0;
+        try { engine.render(); } catch (e) {}
+      }
       if (mediaRecorder && mediaRecorder.state === 'recording') {
         try { mediaRecorder.requestData(); } catch (e) {}
         try { mediaRecorder.stop(); } catch (e) {}
@@ -280,15 +393,15 @@
         return;
       }
 
-      try { if (sound && sound.unlock) sound.unlock(); } catch (e) {}
+      try { if (typeof sound !== 'undefined' && sound && sound.unlock) sound.unlock(); } catch (e) {}
       buildAuto();
       try { engine.restart(); } catch (e) { console.error(e); }
-      startMusicWithSync();
+      startMusicSynced();
 
       chunks = [];
       const stream = canvas.captureStream(30);
       try {
-        if (sound && sound.dest && sound.dest.stream) {
+        if (typeof sound !== 'undefined' && sound && sound.dest && sound.dest.stream) {
           sound.dest.stream.getAudioTracks().forEach(t => stream.addTrack(t));
         }
       } catch (e) {}
@@ -312,7 +425,7 @@
           recordSafetyTimer = null;
         }
         isRecordingVideo = false;
-        stopMusicSync();
+        stopMusicSynced();
         const finalType = mediaRecorder.mimeType || mime || 'video/webm';
         const blob = new Blob(chunks, { type: finalType });
         if (!blob || blob.size < 2048) {
@@ -323,12 +436,12 @@
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = `chess-tiktok-beat-montage.${ext}`;
+        a.download = `chess-tiktok-montage.${ext}`;
         document.body.appendChild(a);
         a.click();
         a.remove();
         setTimeout(() => URL.revokeObjectURL(url), 5000);
-        statusText.textContent = 'تم تصدير الفيديو بالموسيقى والإيقاع بنجاح';
+        statusText.textContent = 'تم تصدير الفيديو بنجاح';
       };
 
       try {
@@ -337,7 +450,7 @@
         statusText.textContent = 'جاري التصدير التلقائي... 0%';
       } catch (err) {
         isRecordingVideo = false;
-        stopMusicSync();
+        stopMusicSynced();
         statusText.textContent = 'فشل بدء التسجيل على هذا الجهاز';
         return;
       }
@@ -360,7 +473,7 @@
         const wasPlaying = Boolean(engine && engine.playing);
         if (engine && typeof engine.update === 'function') engine.update(dt);
         if (engine && typeof engine.render === 'function') engine.render();
-        updateMontageHud();
+        updateTrackPlayhead();
 
         if (isRecordingVideo && engine && Array.isArray(engine.moves) && engine.moves.length > 0) {
           const curMove = engine.moves[engine.currentIdx] || {};
@@ -374,8 +487,10 @@
           if (isRecordingVideo) {
             stopRecordingSafely();
           } else {
-            stopMusicSync();
-            statusText.textContent = 'اكتمل المونتاج — اضغط تشغيل تلقائي للإعادة';
+            stopMusicSynced();
+            engine.camZoom = 1.0;
+            engine.camRot = 0;
+            statusText.textContent = 'اكتمل المونتاج — الرقعة كاملة جاهزة';
           }
         }
       } catch (err) {
@@ -388,5 +503,51 @@
     requestAnimationFrame(loop);
 
   </script>
+    <div id="musicStudio" style="margin-top:12px;padding:12px;border:1px solid #2f3a35;border-radius:10px;background:#121614;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
+        <span style="font-weight:bold;color:#eef6f2;font-size:14px;">الموسيقى ومسار مطابقة النقلات (Beat Sync Track)</span>
+        <span id="montageHud" style="font-size:12px;color:#86efac;font-family:monospace;">Move 0/0 • 128 BPM</span>
+      </div>
+
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px;">
+        <input id="musicFileInput" type="file" accept="audio/*" style="max-width:100%;font-size:12px;color:#cbd5e1;" />
+        <button id="toggleMusicBtn" type="button" style="padding:5px 10px;border-radius:6px;border:0;background:#16a34a;color:#fff;cursor:pointer;font-size:12px;">تشغيل / إيقاف الموسيقى</button>
+      </div>
+
+      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px;">
+        <label style="font-size:12px;color:#cbd5e1;">
+          BPM:
+          <input id="bpmInput" type="number" min="60" max="220" value="128" style="width:64px;padding:4px;border-radius:5px;border:1px solid #3f4b46;background:#0b0e0d;color:#fff;" />
+        </label>
+        <button type="button" class="bpmPresetBtn" data-bpm="100" style="padding:4px 8px;border-radius:5px;border:1px solid #3f4b46;background:#1b221f;color:#e2e8f0;cursor:pointer;font-size:11px;">100</button>
+        <button type="button" class="bpmPresetBtn" data-bpm="120" style="padding:4px 8px;border-radius:5px;border:1px solid #3f4b46;background:#1b221f;color:#e2e8f0;cursor:pointer;font-size:11px;">120</button>
+        <button type="button" class="bpmPresetBtn" data-bpm="128" style="padding:4px 8px;border-radius:5px;border:1px solid #3f4b46;background:#1b221f;color:#e2e8f0;cursor:pointer;font-size:11px;">128</button>
+        <button type="button" class="bpmPresetBtn" data-bpm="145" style="padding:4px 8px;border-radius:5px;border:1px solid #3f4b46;background:#1b221f;color:#e2e8f0;cursor:pointer;font-size:11px;">145</button>
+        <button id="applyBpmBtn" type="button" style="padding:5px 10px;border-radius:6px;border:0;background:#2563eb;color:#fff;cursor:pointer;font-size:12px;">تطبيق الإيقاع</button>
+        <button id="autoFitBpmBtn" type="button" style="padding:5px 9px;border-radius:6px;border:0;background:#7c3aed;color:#fff;cursor:pointer;font-size:12px;">ملاءمة مع الصوت</button>
+      </div>
+
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px;">
+        <div style="display:flex;align-items:center;gap:6px;">
+          <label for="musicVolumeRange" style="font-size:11px;color:#cbd5e1;white-space:nowrap;">الصوت:</label>
+          <input id="musicVolumeRange" type="range" min="0" max="100" value="50" style="flex:1;cursor:pointer;" />
+          <span id="musicVolLabel" style="font-size:11px;color:#94a3b8;width:32px;">50%</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:6px;">
+          <label for="beatOffsetRange" style="font-size:11px;color:#cbd5e1;white-space:nowrap;">إزاحة:</label>
+          <input id="beatOffsetRange" type="range" min="-500" max="500" step="25" value="0" style="flex:1;cursor:pointer;" />
+          <span id="beatOffsetLabel" style="font-size:11px;color:#94a3b8;width:44px;">0ms</span>
+        </div>
+      </div>
+
+      <div id="beatTrackWrap" style="position:relative;height:44px;border-radius:7px;background:#090c0b;border:1px solid #26302c;overflow:hidden;margin-bottom:8px;">
+        <div id="beatGridLayer" style="position:absolute;inset:0;display:flex;"></div>
+        <div id="moveBlocksLayer" style="position:absolute;inset:4px;display:flex;gap:2px;align-items:stretch;"></div>
+        <div id="playheadCursor" style="position:absolute;top:0;bottom:0;left:0%;width:2px;background:#f43f5e;box-shadow:0 0 8px #f43f5e;pointer-events:none;"></div>
+      </div>
+
+      <audio id="bgMusicPlayer" controls preload="metadata" style="width:100%;height:32px;"></audio>
+    </div>
+
 </body>
 </html>

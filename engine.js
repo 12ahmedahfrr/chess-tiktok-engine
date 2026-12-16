@@ -102,6 +102,8 @@ class TikTokChessEngine {
 
   pause() {
     this.playing = false;
+    this.camZoom = 1.0;
+    this.camRot = 0;
   }
 
   restart() {
@@ -260,6 +262,9 @@ class TikTokChessEngine {
         this.currentIdx++;
       } else {
         this.playing = false;
+        this.camZoom = 1.0;
+        this.camRot = 0;
+        this.softFlashAlpha = 0;
       }
     }
   }
@@ -369,25 +374,41 @@ class TikTokChessEngine {
     let targetRot = 0;
     const tiltDir = (this.currentIdx % 2 === 0 ? 1 : -1) * (intensity === 3 ? 0.036 : 0.022);
 
-    if (stage.phase === 'strike') {
+    const isLastMoveEnd = mv && (this.currentIdx === this.moves.length - 1) && (!this.playing || stage.phase === 'payoff');
+    if (!this.playing) {
+      targetZoom = 1.0;
+      targetRot = 0;
+    } else if (stage.phase === 'strike') {
       const e = this.easeInOutQuart(stage.localT);
       targetZoom = this.lerp(1.0, peakZoom, e);
       targetRot = tiltDir * Math.sin(stage.localT * Math.PI);
     } else if (stage.phase === 'impact') {
-      targetZoom = this.lerp(peakZoom, peakZoom * 0.985, stage.localT);
-      targetRot = tiltDir * 0.35 * (1 - stage.localT);
+      targetZoom = this.lerp(peakZoom, peakZoom * 0.98, stage.localT);
+      targetRot = tiltDir * 0.3 * (1 - stage.localT);
     } else if (stage.phase === 'payoff') {
-      targetZoom = this.lerp(peakZoom * 0.985, 1.0, this.easeOutQuint(stage.localT));
+      const pullBack = isLastMoveEnd ? Math.min(1, stage.localT * 1.45) : this.easeOutQuint(stage.localT);
+      targetZoom = this.lerp(peakZoom * 0.98, 1.0, pullBack);
       targetRot = 0;
     }
 
-    const targetX = mv ? this.lerp(this.w / 2, boardX + (mv.to[0] + 0.5) * sq, (targetZoom - 1) * 2.1) : this.w / 2;
-    const targetY = mv ? this.lerp(boardY + boardSize / 2, boardY + (mv.to[1] + 0.5) * sq, (targetZoom - 1) * 2.1) : boardY + boardSize / 2;
+    const zoomFactor = Math.max(0, (targetZoom - 1) * 2.0);
+    const targetX = (mv && this.playing && !isLastMoveEnd)
+      ? this.lerp(this.w / 2, boardX + (mv.to[0] + 0.5) * sq, zoomFactor)
+      : this.w / 2;
+    const targetY = (mv && this.playing && !isLastMoveEnd)
+      ? this.lerp(boardY + boardSize / 2, boardY + (mv.to[1] + 0.5) * sq, zoomFactor)
+      : boardY + boardSize / 2;
 
-    this.camZoom = this.lerp(this.camZoom, targetZoom, 0.16);
-    this.camRot = this.lerp(this.camRot, targetRot, 0.15);
-    this.camX = this.lerp(this.camX, targetX, 0.16);
-    this.camY = this.lerp(this.camY, targetY, 0.16);
+    const camEase = !this.playing || isLastMoveEnd ? 0.28 : 0.17;
+    this.camZoom = this.lerp(this.camZoom, targetZoom, camEase);
+    this.camRot = this.lerp(this.camRot, targetRot, camEase);
+    this.camX = this.lerp(this.camX, targetX, camEase);
+    this.camY = this.lerp(this.camY, targetY, camEase);
+    if (!this.playing && Math.abs(this.camZoom - 1.0) < 0.008) {
+      this.camZoom = 1.0;
+      this.camX = this.w / 2;
+      this.camY = boardY + boardSize / 2;
+    }
 
     let sx = 0, sy = 0;
     if (this.shakeTimer > 0) {
@@ -427,8 +448,32 @@ class TikTokChessEngine {
         ctx.globalAlpha = stage.phase === 'strike' ? 0.28 * stage.localT : 0.42;
         ctx.fillRect(boardX + mv.from[0] * sq, boardY + mv.from[1] * sq, sq, sq);
         ctx.fillRect(boardX + mv.to[0] * sq, boardY + mv.to[1] * sq, sq, sq);
-        ctx.restore();
-      }
+    if (mv) {
+      ctx.save();
+      const pillW = 360;
+      const pillH = 64;
+      const pillX = (this.w - pillW) / 2;
+      const pillY = Math.max(28, boardY - 105);
+      ctx.fillStyle = 'rgba(12, 16, 15, 0.78)';
+      ctx.beginPath();
+      ctx.roundRect(pillX, pillY, pillW, pillH, 18);
+      ctx.fill();
+
+      ctx.strokeStyle = isBig ? 'rgba(244, 63, 94, 0.65)' : 'rgba(134, 239, 172, 0.45)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = 'bold 28px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const moveTitle = `#${this.currentIdx + 1}/${this.moves.length}  •  ${mv.label || ''}`;
+      ctx.fillText(moveTitle, this.w / 2, pillY + pillH / 2 + 1);
+      ctx.restore();
+    }
+
+    ctx.restore();
+  }
 
       if ((mv.isCheck || mv.isMate) && (stage.phase === 'impact' || stage.phase === 'payoff')) {
         ctx.save();

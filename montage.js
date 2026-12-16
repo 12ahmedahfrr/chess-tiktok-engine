@@ -74,7 +74,11 @@ function buildMontage(inputText, customGlow, overrides = {}) {
       captured: null,
       badge: overrides[0] || null,
       glow: customGlow || '#81b64c',
-      dur: 1500
+      dur: (item.inMate || badge === '!!')
+        ? Math.round(beatMs * 2)
+        : (item.inCheck || captured || badge === '!' || badge === '?!')
+          ? Math.round(beatMs * 1.5)
+          : Math.round(beatMs * 1)
     }];
   }
 
@@ -135,4 +139,4 @@ function buildMontage(inputText, customGlow, overrides = {}) {
           : baseBeatDur
     };
   });
-}
+
