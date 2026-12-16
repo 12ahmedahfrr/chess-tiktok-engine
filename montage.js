@@ -129,5 +129,5 @@ function buildMontage(inputText, customGlow, overrides = {}) {
       glow,
       dur
     };
-  });
-}
+  };
+
