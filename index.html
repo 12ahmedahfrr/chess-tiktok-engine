@@ -581,5 +581,60 @@
 })();
 </script>
 
+
+<div id="proExtrasBox" style="margin:10px 0;padding:10px;border-radius:10px;background:rgba(255,255,255,0.06);display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+  <label for="boardThemeSelect" style="font-weight:700;">ثيم الرقعة:</label>
+  <select id="boardThemeSelect" style="padding:6px 10px;border-radius:8px;background:#182218;color:#fff;border:1px solid #4ade80;">
+    <option value="green">أخضر كلاسيك</option>
+    <option value="wood">خشبي دافئ</option>
+    <option value="slate">رمادي حديث</option>
+  </select>
+  <button type="button" id="prevMoveBtn" style="padding:6px 12px;border-radius:8px;background:#1f2937;color:#fff;border:1px solid #374151;cursor:pointer;">← نقلة سابقة</button>
+  <button type="button" id="nextMoveBtn" style="padding:6px 12px;border-radius:8px;background:#1f2937;color:#fff;border:1px solid #374151;cursor:pointer;">نقلة تالية →</button>
+</div>
+<div id="exportedPreviewWrap" style="display:none;margin:10px 0;padding:10px;border-radius:10px;background:#101512;border:1px solid #2f3a35;">
+  <div style="font-weight:700;margin-bottom:6px;color:#86efac;">معاينة الفيديو المُصدَّر (1:1):</div>
+  <video id="exportedVideoPlayer" controls playsinline style="width:100%;max-width:420px;aspect-ratio:1/1;border-radius:10px;background:#000;display:block;"></video>
+</div>
+
+
+<script>
+(function() {
+  var themeSel = document.getElementById('boardThemeSelect');
+  if (themeSel) {
+    themeSel.addEventListener('change', function() {
+      if (window.engine && typeof window.engine.setBoardTheme === 'function') {
+        window.engine.setBoardTheme(themeSel.value);
+      }
+    });
+  }
+  var prevBtn = document.getElementById('prevMoveBtn');
+  var nextBtn = document.getElementById('nextMoveBtn');
+  if (prevBtn) prevBtn.addEventListener('click', function() {
+    if (window.engine && typeof window.engine.stepMove === 'function') window.engine.stepMove(-1);
+  });
+  if (nextBtn) nextBtn.addEventListener('click', function() {
+    if (window.engine && typeof window.engine.stepMove === 'function') window.engine.stepMove(1);
+  });
+
+  // Hook into newly created object URLs to show live preview player automatically
+  var origCreateObjectURL = URL.createObjectURL.bind(URL);
+  URL.createObjectURL = function(obj) {
+    var u = origCreateObjectURL(obj);
+    try {
+      if (obj && obj.type && obj.type.indexOf('video') === 0) {
+        var wrap = document.getElementById('exportedPreviewWrap');
+        var vid = document.getElementById('exportedVideoPlayer');
+        if (wrap && vid) {
+          vid.src = u;
+          wrap.style.display = 'block';
+        }
+      }
+    } catch (e) {}
+    return u;
+  };
+})();
+</script>
+
 </body>
 </html>

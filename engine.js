@@ -52,6 +52,29 @@ class TikTokChessEngine {
     };
   }
 
+  setBoardTheme(themeName) {
+    const themes = {
+      green: { light: '#eeeed2', dark: '#769656' },
+      wood:  { light: '#f0d9b5', dark: '#b58863' },
+      slate: { light: '#e2e8f0', dark: '#475569' }
+    };
+    const chosen = themes[themeName] || themes.green;
+    if (!this.palette) this.palette = {};
+    this.palette.light = chosen.light;
+    this.palette.dark = chosen.dark;
+    if (typeof this.render === 'function') this.render();
+  }
+
+  stepMove(delta) {
+    if (!Array.isArray(this.moves) || !this.moves.length) return;
+    this.playing = false;
+    const nextIdx = Math.max(0, Math.min(this.moves.length - 1, (this.currentIdx || 0) + delta));
+    this.currentIdx = nextIdx;
+    this.moveElapsed = 0;
+    this.resetCameraInstant();
+    if (typeof this.render === 'function') this.render();
+  }
+
   setPerspective(side) {
     this.tracks.perspective = side === 'black' ? 'black' : 'white';
   }
