@@ -104,4 +104,27 @@ class SoundEngine {
     osc.start(now);
     osc.stop(now + 0.11);
   }
+  attachMusicElement(audioEl, volume = 0.45) {
+    if (!audioEl) return;
+    this.unlock();
+    if (!this.ctx) return;
+    if (!this._musicSource && !audioEl._soundEngineConnected) {
+      try {
+        this._musicSource = this.ctx.createMediaElementSource(audioEl);
+        this._musicGain = this.ctx.createGain();
+        this._musicGain.gain.value = Math.min(1, Math.max(0, volume));
+        this._musicSource.connect(this._musicGain);
+        this._route(this._musicGain);
+        audioEl._soundEngineConnected = true;
+      } catch (e) {}
+    } else if (this._musicGain) {
+      this._musicGain.gain.value = Math.min(1, Math.max(0, volume));
+    }
+  }
+
+  setMusicVolume(volume = 0.45) {
+    if (this._musicGain && this.ctx) {
+      this._musicGain.gain.setValueAtTime(Math.min(1, Math.max(0, volume)), this.ctx.currentTime);
+    }
+  }
 }

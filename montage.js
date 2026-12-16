@@ -102,7 +102,9 @@ function buildMontage(inputText, customGlow, overrides = {}) {
 
   const slice = played;
   const totalBudget = 13500;
-  const perMove = Math.max(1250, Math.min(1850, Math.round(totalBudget / Math.max(1, slice.length))));
+  const bpm = Math.min(220, Math.max(60, Number(overrides.bpm) || 128));
+  const beatMs = 60000 / bpm;
+  const baseBeatDur = Math.max(650, Math.min(1600, Math.round(beatMs)));
 
   return slice.map((item, idx) => {
     const from = sqToRC(item.mv.from);
@@ -126,7 +128,11 @@ function buildMontage(inputText, customGlow, overrides = {}) {
       isMate: item.inMate,
       badge,
       glow,
-      dur: perMove
+      dur: (item.inMate || badge === '!!')
+        ? Math.round(baseBeatDur * 1.5)
+        : (item.inCheck || captured || badge === '!' || badge === '?!')
+          ? Math.round(baseBeatDur * 1.15)
+          : baseBeatDur
     };
   });
 }
