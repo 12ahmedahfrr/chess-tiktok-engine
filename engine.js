@@ -3,8 +3,8 @@ class TikTokChessEngine {
     this.canvas = canvas;
     this.ctx = canvas ? canvas.getContext('2d') : null;
     this.sound = sound || null;
-    this.w = (canvas && canvas.width) || 1080;
-    this.h = (canvas && canvas.height) || 1920;
+    this.w = (canvas && canvas.width) || 720;
+    this.h = (canvas && canvas.height) || 720;
 
     this.palettes = [
       { bgTop: '#1f2d1d', bgBot: '#101810', light: '#ebecd0', dark: '#779556', frame: '#1b2618' },
