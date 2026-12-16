@@ -679,3 +679,5 @@ class TikTokChessEngine {
     }
   }
 }
+
+}
