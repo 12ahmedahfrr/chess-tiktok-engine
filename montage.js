@@ -1,6 +1,6 @@
 function pickSupportedVideoMimeType() {
   if (typeof MediaRecorder === 'undefined') return '';
-  const candidates = [
+  var candidates = [
     'video/webm;codecs=vp8,opus',
     'video/webm;codecs=vp9,opus',
     'video/webm;codecs=vp8',
@@ -8,7 +8,8 @@ function pickSupportedVideoMimeType() {
     'video/webm',
     'video/mp4'
   ];
-  for (const t of candidates) {
+  for (var i = 0; i < candidates.length; i++) {
+    var t = candidates[i];
     if (typeof MediaRecorder.isTypeSupported === 'function' && MediaRecorder.isTypeSupported(t)) {
       return t;
     }
@@ -17,16 +18,20 @@ function pickSupportedVideoMimeType() {
 }
 
 function boardFromChess(game) {
-  return game.board().map(row =>
-    row.map(cell => (cell ? cell.color + cell.type.toUpperCase() : null))
-  );
+  return game.board().map(function(row) {
+    return row.map(function(cell) {
+      return cell ? (cell.color + cell.type.toUpperCase()) : null;
+    });
+  });
 }
 
 function sqToRC(sq) {
+  if (!sq || sq.length < 2) return [4, 6];
   return [sq.charCodeAt(0) - 97, 8 - parseInt(sq[1], 10)];
 }
 
 function detectExplicitBadge(token) {
+  if (!token) return null;
   if (/!!/.test(token)) return '!!';
   if (/\?!|\?\?/.test(token)) return '?!';
   if (/★/.test(token)) return '★';
@@ -34,23 +39,24 @@ function detectExplicitBadge(token) {
   return null;
 }
 
-function buildMontage(inputText, customGlow, overrides = {}) {
-  const raw = (inputText || '').trim();
-  const fallback = '1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. Bxf7+!! Kxf7 5. Nxe5+ Nxe5 6. Qh5+';
-  const source = raw || fallback;
+function buildMontage(inputText, customGlow, overrides) {
+  var opts = overrides || {};
+  var raw = String(inputText || '').trim();
+  var fallback = '1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. Bxf7+!! Kxf7 5. Nxe5+ Nxe5 6. Qh5+';
+  var source = raw || fallback;
 
-  const game = typeof Chess !== 'undefined' ? new Chess() : null;
+  var game = typeof Chess !== 'undefined' ? new Chess() : null;
   if (!game) return [];
 
-  const lines = source.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
-  let tokens = [];
+  var lines = source.split(/\r?\n/).map(function(l) { return l.trim(); }).filter(Boolean);
+  var tokens = [];
 
   if (lines.length && /^[rnbqkRNBQK1-8]+\/[rnbqkRNBQK1-8]+/.test(lines[0])) {
     game.load(lines[0]);
-    const rest = lines.slice(1).join(' ');
+    var rest = lines.slice(1).join(' ');
     tokens = rest.replace(/\d+\.+/g, ' ').split(/[\s,]+/).filter(Boolean);
   } else {
-    const cleaned = source
+    var cleaned = source
       .replace(/\[[^\]]*\]/g, ' ')
       .replace(/\{[^}]*\}/g, ' ')
       .replace(/\([^)]*\)/g, ' ')
@@ -59,75 +65,75 @@ function buildMontage(inputText, customGlow, overrides = {}) {
     tokens = cleaned.split(/[\s,]+/).filter(Boolean);
   }
 
-  const bpm = Math.min(220, Math.max(60, Number(overrides.bpm) || 128));
-  const beatMs = 60000 / bpm;
+  var bpm = Math.min(220, Math.max(60, Number(opts.bpm) || 128));
+  var beatMs = 60000 / bpm;
 
-  if (!tokens.length) {
-    return [{
-      index: 0,
-      label: 'Position',
-      board: boardFromChess(game),
-      from: [4, 6],
-      to: [4, 6],
-      piece: null,
-      captured: null,
-      isCheck: false,
-      isMate: false,
-      badge: overrides[0] || null,
-      glow: customGlow || '#81b64c',
-      dur: Math.round(beatMs)
-    }];
-  }
-
-  const played = [];
-  for (let i = 0; i < tokens.length; i++) {
-    const rawTok = tokens[i];
-    const cleanSan = rawTok
+  var played = [];
+  for (var i = 0; i < tokens.length; i++) {
+    var rawTok = tokens[i];
+    var cleanSan = rawTok
       .replace(/^\d+\.+/, '')
       .replace(/0-0-0/g, 'O-O-O')
       .replace(/0-0/g, 'O-O')
       .replace(/[!?★]+$/g, '');
-    const snapshotBefore = boardFromChess(game);
-    const mv = game.move(cleanSan, { sloppy: true });
+    var snapshotBefore = boardFromChess(game);
+    var mv = game.move(cleanSan, { sloppy: true });
     if (!mv) continue;
 
     played.push({
-      rawTok,
-      mv,
-      snapshotBefore,
+      rawTok: rawTok,
+      mv: mv,
+      snapshotBefore: snapshotBefore,
       inCheck: game.in_check(),
       inMate: game.in_checkmate()
     });
   }
 
-  return played.map((item, idx) => {
-    const from = sqToRC(item.mv.from);
-    const to = sqToRC(item.mv.to);
-    const piece = item.mv.color + item.mv.piece.toUpperCase();
-    const capturedColor = item.mv.color === 'w' ? 'b' : 'w';
-    const captured = item.mv.captured ? capturedColor + item.mv.captured.toUpperCase() : null;
-    const explicitBadge = detectExplicitBadge(item.rawTok);
-    const badge = overrides[idx] !== undefined ? (overrides[idx || null) : explicitBadge;
-    const glow = customGlow || (item.inMate || item.inCheck ? '#e02828' : (captured ? '#f6f669' : '#81b64c'));
+  if (!played.length) {
+    return [{
+      index: 0,
+      label: 'Start',
+      board: boardFromChess(game),
+      from: [4, 6],
+      to: [4, 4],
+      piece: 'wP',
+      captured: null,
+      isCheck: false,
+      isMate: false,
+      badge: opts[0] || null,
+      glow: customGlow || '#81b64c',
+      dur: Math.round(beatMs)
+    }];
+  }
 
-    const isClimax = Boolean(item.inMate || badge === '!!' || badge === '!');
-    const isAction = Boolean(item.inCheck || captured || badge === '?!');
-    const mult = isClimax ? 1.5 : (isAction ? 1.15 : 0.92);
-    const dur = Math.max(420, Math.min(1850, Math.round(beatMs * mult)));
+  return played.map(function(item, idx) {
+    var from = sqToRC(item.mv.from);
+    var to = sqToRC(item.mv.to);
+    var piece = item.mv.color + item.mv.piece.toUpperCase();
+    var capturedColor = item.mv.color === 'w' ? 'b' : 'w';
+    var captured = item.mv.captured ? (capturedColor + item.mv.captured.toUpperCase()) : null;
+    var explicitBadge = detectExplicitBadge(item.rawTok);
+    var badge = opts[idx] !== undefined ? (opts[idx] || null) : explicitBadge;
+    var glow = customGlow || (item.inMate || item.inCheck ? '#e02828' : (captured ? '#f6f669' : '#81b64c'));
+
+    var isClimax = Boolean(item.inMate || badge === '!!' || badge === '!');
+    var isAction = Boolean(item.inCheck || captured || badge === '?!');
+    var mult = isClimax ? 1.5 : (isAction ? 1.15 : 0.92);
+    var dur = Math.max(420, Math.min(1850, Math.round(beatMs * mult)));
 
     return {
       index: idx,
       label: item.rawTok,
       board: item.snapshotBefore,
-      from,
-      to,
-      piece,
-      captured,
+      from: from,
+      to: to,
+      piece: piece,
+      captured: captured,
       isCheck: item.inCheck,
       isMate: item.inMate,
-      badge,
-      glow,
-      dur
+      badge: badge,
+      glow: glow,
+      dur: dur
     };
-  };
-
+  });
+}
