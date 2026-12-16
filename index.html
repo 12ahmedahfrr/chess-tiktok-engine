@@ -54,6 +54,7 @@
   <script src="montage.js"></script>
   <script src="engine.js"></script>
   <script>
+    const musicVolumeRange = document.getElementById('musicVolumeRange') || { value: '80' };
     const canvas = document.getElementById('stage');
     let sound = null;
     try { if (typeof SoundEngine !== 'undefined') sound = new SoundEngine(); } catch (e) {}
