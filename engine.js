@@ -679,7 +679,7 @@ class TikTokChessEngine {
         ctx.restore();
       }
 
-      if (this.moves.length > 0) {
+      if (false && this.moves.length > 0) {
         const overallProg = Math.max(0, Math.min(1, (this.currentIdx + stage.t) / this.moves.length));
         const barW = this.w - 140;
         const barH = 10;
@@ -698,7 +698,7 @@ class TikTokChessEngine {
         ctx.restore();
       }
 
-      if (this.tracks.showPhaseHud && mv) {
+      if (false && this.tracks.showPhaseHud && mv) {
         ctx.save();
         ctx.fillStyle = 'rgba(12, 18, 13, 0.78)';
         ctx.beginPath();
