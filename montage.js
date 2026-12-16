@@ -82,7 +82,11 @@ function buildMontage(inputText, customGlow, overrides = {}) {
   const played = [];
   for (let i = 0; i < tokens.length; i++) {
     const rawTok = tokens[i];
-    const cleanSan = rawTok.replace(/[!?★]+$/g, '');
+    const cleanSan = rawTok
+      .replace(/^\d+\.+/, '')
+      .replace(/0-0-0/g, 'O-O-O')
+      .replace(/0-0/g, 'O-O')
+      .replace(/[!?★]+$/g, '');
     const snapshotBefore = boardFromChess(game);
     let mv = game.move(cleanSan, { sloppy: true });
     if (!mv) continue;

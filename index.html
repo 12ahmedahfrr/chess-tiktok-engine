@@ -202,6 +202,10 @@
       const wasPlaying = engine.playing;
       engine.update(dt);
       engine.render();
+      if (typeof isRecordingVideo !== 'undefined' && isRecordingVideo && Array.isArray(engine.moves) && engine.moves.length > 0) {
+        const pct = Math.min(99, Math.round(((engine.currentIdx + Math.min(1, engine.moveElapsed / Math.max(1, engine.getBeatSyncedDur(engine.moves[engine.currentIdx] || {})))) / engine.moves.length) * 100));
+        statusText.textContent = `جاري التصدير التلقائي... ${pct}%`;
+      }
       if (wasPlaying && !engine.playing) {
         if (isRecordingVideo) {
           stopRecordingSafely();
