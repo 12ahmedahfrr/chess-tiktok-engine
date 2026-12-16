@@ -96,7 +96,7 @@ function buildMontage(inputText, customGlow, overrides = {}) {
     });
   }
 
-  const slice = played.slice(-6);
+  const slice = played;
   const totalBudget = 13500;
   const perMove = Math.max(1250, Math.min(1850, Math.round(totalBudget / Math.max(1, slice.length))));
 
