@@ -439,6 +439,7 @@
 
       try {
         if (typeof engine.render === 'function') engine.render();
+        window._recStartTs = performance.now();
         mediaRecorder.start(200);
         isRecordingVideo = true;
         statusText.textContent = 'جاري التصدير التلقائي... 0%';
@@ -1043,6 +1044,62 @@
   } else {
     attachSafeExport();
   }
+})();
+</script>
+
+
+<script>
+(function() {
+  // Injects Segment.Info.Duration (ID 0x4489, float64) into WebM blobs so players show real duration instead of 0:00
+  function patchWebmDuration(blob, durationMs) {
+    return new Promise(function(resolve) {
+      try {
+        if (!blob || !durationMs || durationMs <= 0 || (blob.type && blob.type.indexOf('webm') === -1)) {
+          return resolve(blob);
+        }
+        var reader = new FileReader();
+        reader.onload = function() {
+          try {
+            var buf = new Uint8Array(reader.result);
+            // Search for Duration element ID [0x44, 0x89, 0x88] (8-byte IEEE 754 double)
+            for (var i = 0; i < buf.length - 11; i++) {
+              if (buf[i] === 0x44 && buf[i + 1] === 0x89 && buf[i + 2] === 0x88) {
+                var dv = new DataView(buf.buffer, buf.byteOffset + i + 3, 8);
+                dv.setFloat64(0, Number(durationMs), false);
+                return resolve(new Blob([buf], { type: blob.type || 'video/webm' }));
+              }
+            }
+            // If ID 0x4489 is not present, inject [0x44, 0x89, 0x88, ...8 bytes double] right after Info ID [0x15, 0x49, 0xA9, 0x66]
+            for (var j = 0; j < buf.length - 16; j++) {
+              if (buf[j] === 0x15 && buf[j + 1] === 0x49 && buf[j + 2] === 0xA9 && buf[j + 3] === 0x66) {
+                // Skip Info element ID (4 bytes) + variable size byte (1 byte)
+                var insertPos = j + 5;
+                var durBytes = new Uint8Array(11);
+                durBytes[0] = 0x44;
+                durBytes[1] = 0x89;
+                durBytes[2] = 0x88;
+                new DataView(durBytes.buffer).setFloat64(3, Number(durationMs), false);
+                var merged = new Uint8Array(buf.length + durBytes.length);
+                merged.set(buf.subarray(0, insertPos), 0);
+                merged.set(durBytes, insertPos);
+                merged.set(buf.subarray(insertPos), insertPos + durBytes.length);
+                return resolve(new Blob([merged], { type: blob.type || 'video/webm' }));
+              }
+            }
+            resolve(blob);
+          } catch (e) {
+            resolve(blob);
+          }
+        };
+        reader.onerror = function() { resolve(blob); };
+        reader.readAsArrayBuffer(blob);
+      } catch (e) {
+        resolve(blob);
+      }
+    });
+  }
+
+  window.patchWebmDuration = patchWebmDuration;
 })();
 </script>
 
