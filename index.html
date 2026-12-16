@@ -53,18 +53,166 @@
     const engine = new TikTokChessEngine(canvas, sound);
     const statusText = document.getElementById('statusText');
 
+    function pickMimeType() {
+      if (typeof MediaRecorder === 'undefined') return '';
+      const types = [
+        'video/webm;codecs=vp8,opus',
+        'video/webm;codecs=vp9,opus',
+        'video/webm;codecs=vp8',
+        'video/webm;codecs=vp9',
+        'video/webm',
+        'video/mp4'
+      ];
+      for (const t of types) {
+        if (typeof MediaRecorder.isTypeSupported === 'function' && MediaRecorder.isTypeSupported(t)) {
+          return t;
+        }
+      }
+      return '';
+    }
+
     function buildAuto() {
       const text = document.getElementById('movesInput').value;
-      const seq = buildMontage(text, null, {});
-      engine.setMoves(seq);
-      engine.render();
-      statusText.textContent = `تم تجهيز ${seq.length} نقلات تلقائياً`;
+      try {
+        const seq = buildMontage(text, null, {});
+        engine.setMoves(seq);
+        engine.render();
+        statusText.textContent = `تم تجهيز ${seq.length} نقلات تلقائياً`;
+      } catch (err) {
+        console.error(err);
+        statusText.textContent = 'تنبيه: تعذر تحليل بعض رموز النقلات، راجع صيغة PGN';
+      }
     }
 
     function runAuto(pgn) {
       document.getElementById('movesInput').value = pgn;
       try { if (sound && sound.unlock) sound.unlock(); } catch (e) {}
       buildAuto();
+      engine.restart();
+    }
+
+    document.getElementById('autoPlayBtn').onclick = () => {
+      try { if (sound && sound.unlock) sound.unlock(); } catch (e) {}
+      buildAuto();
+      engine.restart();
+    };
+
+    let mediaRecorder = null;
+    let chunks = [];
+    let recordSafetyTimer = null;
+    let isRecordingVideo = false;
+
+    function stopRecordingSafely() {
+      if (recordSafetyTimer) {
+        clearTimeout(recordSafetyTimer);
+        recordSafetyTimer = null;
+      }
+      isRecordingVideo = false;
+      if (mediaRecorder && mediaRecorder.state === 'recording') {
+        try { mediaRecorder.requestData(); } catch (e) {}
+        try { mediaRecorder.stop(); } catch (e) {}
+      }
+    }
+
+    document.getElementById('recordBtn').onclick = () => {
+      if (mediaRecorder && mediaRecorder.state === 'recording') {
+        stopRecordingSafely();
+        statusText.textContent = 'تم إيقاف التصدير';
+        return;
+      }
+
+      if (typeof MediaRecorder === 'undefined' || typeof canvas.captureStream !== 'function') {
+        statusText.textContent = 'متصفح الهاتف لا يدعم تسجيل الفيديو مباشرة؛ جرّب متصفح كمبيوتر';
+        return;
+      }
+
+      try { if (sound && sound.unlock) sound.unlock(); } catch (e) {}
+      buildAuto();
+      engine.restart();
+
+      chunks = [];
+      const stream = canvas.captureStream(30);
+      try {
+        if (sound && sound.dest && sound.dest.stream) {
+          sound.dest.stream.getAudioTracks().forEach(t => stream.addTrack(t));
+        }
+      } catch (e) {}
+
+      const mime = pickMimeType();
+      try {
+        mediaRecorder = mime
+          ? new MediaRecorder(stream, { mimeType: mime })
+          : new MediaRecorder(stream);
+      } catch (err) {
+        mediaRecorder = new MediaRecorder(stream);
+      }
+
+      mediaRecorder.ondataavailable = e => {
+        if (e.data && e.data.size > 0) chunks.push(e.data);
+      };
+
+      mediaRecorder.onstop = () => {
+        if (recordSafetyTimer) {
+          clearTimeout(recordSafetyTimer);
+          recordSafetyTimer = null;
+        }
+        isRecordingVideo = false;
+        const finalType = mediaRecorder.mimeType || mime || 'video/webm';
+        const blob = new Blob(chunks, { type: finalType });
+        if (!blob || blob.size < 2048) {
+          statusText.textContent = 'تعذر إنشاء ملف فيديو صالح على هذا المتصفح — جرّب متصفح كمبيوتر';
+          return;
+        }
+        const ext = finalType.includes('mp4') ? 'mp4' : 'webm';
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `chess-tiktok-auto.${ext}`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 5000);
+        statusText.textContent = 'تم تصدير الفيديو تلقائياً';
+      };
+
+      try {
+        mediaRecorder.start(250);
+        isRecordingVideo = true;
+        statusText.textContent = 'جاري التصدير التلقائي...';
+      } catch (err) {
+        isRecordingVideo = false;
+        statusText.textContent = 'فشل بدء التسجيل على هذا الجهاز — جرّب متصفح كمبيوتر';
+        return;
+      }
+
+      const totalMs = (Array.isArray(engine.moves)
+        ? engine.moves.reduce((acc, m) => acc + engine.getBeatSyncedDur(m), 0)
+        : 5000);
+      const safetyMs = Math.max(4000, Math.round(totalMs * 1.5) + 1500);
+
+      recordSafetyTimer = setTimeout(() => {
+        stopRecordingSafely();
+      }, safetyMs);
+    };
+
+    let lastTime = performance.now();
+    function loop(now) {
+      const dt = Math.min(50, Math.max(0, now - lastTime));
+      lastTime = now;
+      const wasPlaying = engine.playing;
+      engine.update(dt);
+      engine.render();
+      if (wasPlaying && !engine.playing) {
+        if (isRecordingVideo) {
+          stopRecordingSafely();
+        } else {
+          statusText.textContent = 'اكتمل العرض التلقائي — اضغط تشغيل تلقائي للإعادة';
+        }
+      }
+      requestAnimationFrame(loop);
+    }
+
+    buildAuto();
       engine.restart();
     }
 
