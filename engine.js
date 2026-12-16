@@ -51,6 +51,8 @@ class TikTokChessEngine {
     this.camZoom = 1.0;
     this.camRot = 0;
     this.camX = this.w / 2;
+    this.camY = (this.h - 880) / 2 - 20 + 440;
+    this.camX = this.w / 2;
     this.camY = this.h / 2 - 40;
 
     this.onProgress = null;
@@ -86,6 +88,8 @@ class TikTokChessEngine {
     this.softFlashAlpha = 0;
     this.camZoom = 1.0;
     this.camRot = 0;
+    this.camX = this.w / 2;
+    this.camY = (this.h - 880) / 2 - 20 + 440;
   }
 
   resetMoveFlags() {
@@ -104,6 +108,8 @@ class TikTokChessEngine {
     this.playing = false;
     this.camZoom = 1.0;
     this.camRot = 0;
+    this.camX = this.w / 2;
+    this.camY = (this.h - 880) / 2 - 20 + 440;
   }
 
   restart() {
@@ -117,6 +123,8 @@ class TikTokChessEngine {
     this.softFlashAlpha = 0;
     this.camZoom = 1.0;
     this.camRot = 0;
+    this.camX = this.w / 2;
+    this.camY = (this.h - 880) / 2 - 20 + 440;
     this.beatCounter = 0;
     this.beatTimer = 0;
     this.playing = true;
@@ -347,9 +355,26 @@ class TikTokChessEngine {
     }
   }
 
+  ensureRoundRect(ctx) {
+    if (typeof ctx.roundRect === 'function') return;
+    ctx.roundRect = function(x, y, w, h, r) {
+      const rad = Math.min(Number(r) || 0, Math.abs(w) / 2, Math.abs(h) / 2);
+      this.beginPath();
+      this.moveTo(x + rad, y);
+      this.arcTo(x + w, y, x + w, y + h, rad);
+      this.arcTo(x + w, y + h, x, y + h, rad);
+      this.arcTo(x, y + h, x, y, rad);
+      this.arcTo(x, y, x + w, y, rad);
+      this.closePath();
+    };
+  }
+
   render() {
     const ctx = this.ctx;
+    if (!ctx) return;
+    this.ensureRoundRect(ctx);
     ctx.save();
+    try {
 
     const pal = this.palettes[this.currentIdx % this.palettes.length];
 
@@ -680,4 +705,13 @@ class TikTokChessEngine {
   }
 }
 
+
+    } catch (err) {
+      try { ctx.restore(); } catch (e) {}
+      this.camZoom = 1.0;
+      this.camRot = 0;
+      this.camX = this.w / 2;
+      this.camY = (this.h - 880) / 2 - 20 + 440;
+      return;
+    }
 }

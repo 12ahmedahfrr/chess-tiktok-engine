@@ -74,7 +74,12 @@ function buildMontage(inputText, customGlow, overrides = {}) {
       captured: null,
       badge: overrides[0] || null,
       glow: customGlow || '#81b64c',
-      dur: (item.inMate || badge === '!!')
+      dur: (() => {
+        const isClimax = Boolean(item.inMate || badge === '!!' || badge === '!');
+        const isAction = Boolean(item.inCheck || captured || badge === '?!');
+        const mult = isClimax ? 1.5 : (isAction ? 1.15 : 0.9);
+        return Math.max(420, Math.min(1850, Math.round(beatMs * mult)));
+      })()
         ? Math.round(beatMs * 2)
         : (item.inCheck || captured || badge === '!' || badge === '?!')
           ? Math.round(beatMs * 1.5)
