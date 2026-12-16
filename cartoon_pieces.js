@@ -1,98 +1,210 @@
-const PIECE_IMGS = {};
+const PIECE_CACHE = {};
 const PIECE_CODES = ['wK','wQ','wR','wB','wN','wP','bK','bQ','bR','bB','bN','bP'];
 
-(function preloadPieces() {
+(function preloadCburnettSvg() {
   if (typeof Image === 'undefined') return;
-  PIECE_CODES.forEach(code => {
+  for (let i = 0; i < PIECE_CODES.length; i++) {
+    const code = PIECE_CODES[i];
     const img = new Image();
-    img.onload = () => { PIECE_IMGS[code] = img; };
-    img.src = `pieces/${code}.svg`;
-  });
+    img.crossOrigin = 'anonymous';
+    // Try local pieces/<code/>.svg first if present, fallback to lichess cburnett SVG
+    img.src = 'pieces/' + code + '.svg';
+    img.onload = function() {
+      PIECE_CACHE[code] = img;
+    };
+    img.onerror = function() {
+      const remote = new Image();
+      remote.crossOrigin = 'anonymous';
+      remote.src = 'https://raw.githubusercontent.com/lichess-org/lila/master/public/piece/cburnett/' + code + '.svg';
+      remote.onload = function() {
+        PIECE_CACHE[code] = remote;
+      };
+    };
+  }
 })();
 
+function drawCburnettFallbackPiece(ctx, code, size) {
+  const isWhite = code && code[0] === 'w';
+  const type = code && code[1] ? code[1].toUpperCase() : 'P';
+  const fillMain = isWhite ? '#ffffff' : '#262421';
+  const fillAccent = isWhite ? '#e6e9ef' : '#3d3935';
+  const strokeCol = isWhite ? '#18181b' : '#ffffff';
+  const s = size * 0.42;
+
+  ctx.lineWidth = Math.max(2.2, size * 0.036);
+  ctx.strokeStyle = strokeCol;
+  ctx.fillStyle = fillMain;
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+
+  // Common pedestal base for all pieces
+  const drawBase = () => {
+    ctx.beginPath();
+    ctx.moveTo(-s * 0.72, s * 0.78);
+    ctx.lineTo(s * 0.72, s * 0.78);
+    ctx.lineTo(s * 0.56, s * 0.52);
+    ctx.lineTo(-s * 0.56, s * 0.52);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  };
+
+  if (type === 'P') {
+    ctx.beginPath();
+    ctx.arc(0, -s * 0.24, s * 0.34, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(-s * 0.32, s * 0.52);
+    ctx.quadraticCurveTo(-s * 0.28, s * 0.12, 0, s * 0.12);
+    ctx.quadraticCurveTo(s * 0.28, s * 0.12, s * 0.32, s * 0.52);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    drawBase();
+    return;
+  }
+
+  if (type === 'R') {
+    ctx.beginPath();
+    ctx.moveTo(-s * 0.46, s * 0.52);
+    ctx.lineTo(-s * 0.38, -s * 0.35);
+    ctx.lineTo(s * 0.38, -s * 0.35);
+    ctx.lineTo(s * 0.46, s * 0.52);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Battlements at top
+    ctx.fillStyle = fillAccent;
+    ctx.beginPath();
+    ctx.rect(-s * 0.48, -s * 0.65, s * 0.96, s * 0.30);
+    ctx.fill();
+    ctx.stroke();
+    drawBase();
+    return;
+  }
+
+  if (type === 'N') {
+    ctx.beginPath();
+    ctx.moveTo(-s * 0.42, s * 0.52);
+    ctx.quadraticCurveTo(-s * 0.52, -s * 0.15, -s * 0.12, -s * 0.68);
+    ctx.lineTo(s * 0.04, -s * 0.52);
+    ctx.lineTo(s * 0.48, -s * 0.32);
+    ctx.lineTo(s * 0.34, -s * 0.04);
+    ctx.lineTo(s * 0.14, -s * 0.02);
+    ctx.quadraticCurveTo(s * 0.36, s * 0.22, s * 0.44, s * 0.52);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Eye
+    ctx.fillStyle = strokeCol;
+    ctx.beginPath();
+    ctx.arc(s * 0.08, -s * 0.34, Math.max(2, s * 0.07), 0, Math.PI * 2);
+    ctx.fill();
+    drawBase();
+    return;
+  }
+
+  if (type === 'B') {
+    ctx.beginPath();
+    ctx.moveTo(-s * 0.36, s * 0.52);
+    ctx.quadraticCurveTo(-s * 0.48, s * 0.05, 0, -s * 0.56);
+    ctx.quadraticCurveTo(s * 0.48, s * 0.05, s * 0.36, s * 0.52);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Mitre finial
+    ctx.beginPath();
+    ctx.arc(0, -s * 0.68, s * 0.13, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Cross slash detail
+    ctx.beginPath();
+    ctx.moveTo(-s * 0.14, -s * 0.12);
+    ctx.lineTo(s * 0.14, s * 0.14);
+    ctx.stroke();
+    drawBase();
+    return;
+  }
+
+  if (type === 'Q') {
+    ctx.beginPath();
+    ctx.moveTo(-s * 0.44, s * 0.52);
+    ctx.lineTo(-s * 0.66, -s * 0.38);
+    ctx.lineTo(-s * 0.30, -s * 0.04);
+    ctx.lineTo(0, -s * 0.56);
+    ctx.lineTo(s * 0.30, -s * 0.04);
+    ctx.lineTo(s * 0.66, -s * 0.38);
+    ctx.lineTo(s * 0.44, s * 0.52);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Crown jewels
+    const tips = [[-s * 0.66, -s * 0.48], [0, -s * 0.66], [s * 0.66, -s * 0.48]];
+    for (let i = 0; i < tips.length; i++) {
+      ctx.beginPath();
+      ctx.arc(tips[i][0], tips[i][1], s * 0.09, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    drawBase();
+    return;
+  }
+
+  // King ('K')
+  ctx.beginPath();
+  ctx.moveTo(-s * 0.42, s * 0.52);
+  ctx.quadraticCurveTo(-s * 0.55, s * 0.02, -s * 0.32, -s * 0.36);
+  ctx.lineTo(s * 0.32, -s * 0.36);
+  ctx.quadraticCurveTo(s * 0.55, s * 0.02, s * 0.42, s * 0.52);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Cross on king's crown
+  ctx.beginPath();
+  ctx.moveTo(0, -s * 0.36);
+  ctx.lineTo(0, -s * 0.80);
+  ctx.moveTo(-s * 0.22, -s * 0.62);
+  ctx.lineTo(s * 0.22, -s * 0.62);
+  ctx.stroke();
+  drawBase();
+}
+
 function drawCartoonPiece(ctx, code, x, y, size, opts = {}) {
-  if (!code) return;
-  const scale = opts.scale || 1;
-  const rot = opts.rot || 0;
+  if (!ctx || !code) return;
+  const scale = opts.scale !== undefined ? opts.scale : 1;
+  const rot = opts.rot !== undefined ? opts.rot : 0;
   const alpha = opts.alpha !== undefined ? opts.alpha : 1;
 
-  if (PIECE_IMGS[code]) {
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.rotate(rot);
-    ctx.scale(scale, scale);
-    ctx.globalAlpha = alpha;
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.35)';
-    ctx.shadowBlur = 10;
-    ctx.shadowOffsetY = 5;
-    const drawSize = size * 0.96;
-    ctx.drawImage(PIECE_IMGS[code], -drawSize / 2, -drawSize / 2, drawSize, drawSize);
+  ctx.save();
+  ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+  ctx.translate(x, y);
+  ctx.rotate(rot);
+  ctx.scale(scale, scale);
+
+  // Soft contact shadow under piece
+  ctx.save();
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+  ctx.beginPath();
+  ctx.ellipse(0, size * 0.35, size * 0.30, size * 0.09, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  const img = PIECE_CACHE[code];
+  if (img && img.complete && img.naturalWidth > 0) {
+    const drawSize = size * 0.88;
+    ctx.drawImage(img, -drawSize / 2, -drawSize / 2, drawSize, drawSize);
     ctx.restore();
     return;
   }
 
-  const isWhite = code[0] === 'w';
-  const type = code[1];
-  const fill = isWhite ? '#ffffff' : '#26292e';
-  const accent = isWhite ? '#e2e8d8' : '#3b4048';
-  const stroke = isWhite ? '#1c2019' : '#0f1114';
-
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(rot);
-  const s = (size / 100) * scale;
-  ctx.scale(s, s);
-  ctx.globalAlpha = alpha;
-  ctx.lineJoin = 'round';
-  ctx.lineCap = 'round';
-  ctx.lineWidth = 5.5;
-  ctx.strokeStyle = stroke;
-
-  ctx.fillStyle = accent;
-  ctx.beginPath();
-  ctx.roundRect(-34, 24, 68, 13, 6);
-  ctx.fill();
-  ctx.stroke();
-
-  ctx.fillStyle = fill;
-  if (type === 'P') {
-    ctx.beginPath();
-    ctx.moveTo(-22, 24);
-    ctx.quadraticCurveTo(-14, 4, -9, -6);
-    ctx.lineTo(9, -6);
-    ctx.quadraticCurveTo(14, 4, 22, 24);
-    ctx.closePath();
-    ctx.fill(); ctx.stroke();
-    ctx.beginPath(); ctx.arc(0, -19, 14, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-  } else if (type === 'R') {
-    ctx.beginPath();
-    ctx.moveTo(-22, 24); ctx.lineTo(-18, -14); ctx.lineTo(18, -14); ctx.lineTo(22, 24);
-    ctx.closePath(); ctx.fill(); ctx.stroke();
-    ctx.beginPath(); ctx.rect(-24, -29, 48, 15); ctx.fill(); ctx.stroke();
-  } else if (type === 'N') {
-    ctx.beginPath();
-    ctx.moveTo(-22, 24); ctx.lineTo(-18, 4);
-    ctx.quadraticCurveTo(-24, -14, -12, -28);
-    ctx.quadraticCurveTo(16, -34, 22, -14);
-    ctx.quadraticCurveTo(25, -2, 12, 8); ctx.lineTo(20, 24);
-    ctx.closePath(); ctx.fill(); ctx.stroke();
-  } else if (type === 'B') {
-    ctx.beginPath();
-    ctx.moveTo(-22, 24); ctx.quadraticCurveTo(-18, 2, 0, -38); ctx.quadraticCurveTo(18, 2, 22, 24);
-    ctx.closePath(); ctx.fill(); ctx.stroke();
-    ctx.beginPath(); ctx.arc(0, -40, 6.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-  } else if (type === 'Q') {
-    ctx.beginPath();
-    ctx.moveTo(-24, 24); ctx.lineTo(-30, -18); ctx.lineTo(-15, -4);
-    ctx.lineTo(-8, -24); ctx.lineTo(0, -6); ctx.lineTo(8, -24);
-    ctx.lineTo(15, -4); ctx.lineTo(30, -18); ctx.lineTo(24, 24);
-    ctx.closePath(); ctx.fill(); ctx.stroke();
-  } else if (type === 'K') {
-    ctx.beginPath();
-    ctx.moveTo(-23, 24); ctx.lineTo(-20, -14);
-    ctx.quadraticCurveTo(0, -22, 20, -14); ctx.lineTo(23, 24);
-    ctx.closePath(); ctx.fill(); ctx.stroke();
-  }
-
+  drawCburnettFallbackPiece(ctx, code, size);
   ctx.restore();
 }
