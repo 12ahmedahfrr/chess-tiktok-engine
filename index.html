@@ -408,7 +408,9 @@
       startMusicSynced();
 
       chunks = [];
-      const stream = canvas.captureStream(60);
+      const isMobileDevice = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+      const targetFps = isMobileDevice ? 30 : 60;
+      const stream = canvas.captureStream(targetFps);
       const mime = pickMimeType();
       const recOpts = { videoBitsPerSecond: 4500000 };
       if (mime) recOpts.mimeType = mime;
